@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Prepared only. Install under ~/Library/LaunchAgents after review and landing. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.zalo.scratch-pg-reaper</string>
+  <key>ProgramArguments</key>
+  <array><string>/bin/bash</string><string>/Users/zalo/.claude/scripts/scratch-pg.sh</string><string>reap</string></array>
+  <key>StartInterval</key><integer>900</integer>
+  <key>RunAtLoad</key><true/>
+  <key>EnvironmentVariables</key>
+  <dict><key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string></dict>
+</dict>
+</plist>

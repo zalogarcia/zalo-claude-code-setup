@@ -64,23 +64,25 @@ node ~/.claude/skills/digest/scripts/diagram.mjs spec.json out.png
 
 ## Step 3b: the page
 
-- Start from `templates/examples/page.html`. Replace the content and keep the kit: tokens, signal trace, tap-to-open steps, Play/Next/Back, `<details>` and the header.
+- Start from `templates/examples/page.html`. Replace the content and keep the kit: tokens, signal trace, the radio stepper (Start, Back, Next, Done), the radio tabs, `<details>` and the header.
+- **Scripts off rule.** The page must work with JavaScript disabled: Telegram's viewer on iPhone runs CSS and blocks scripts (measured 2026-10-05). A section opens with `<details>`. A stepper or a tab set uses radios or checkboxes with `:checked`. Motion is CSS only. A script is an extra: each element it needs carries `hidden` and `data-js-extra`. The gate below enforces this rule, so a page that needs a script does not ship.
 - Use the `frontend-design` skill for the visual pass.
 - The page must earn its place. Collapse the detail, the ids and the "how to fix" part into it. Do not repeat the text.
 - Keep it to one self-contained file: inline CSS and JS, system fonts, no CDN, no network calls.
 - The page travels alone, so a sibling file breaks on his phone. To show the diagram PNG inside the page, write `<img src="out.png">` in `page.src.html`. Then run `python3 ~/.claude/skills/digest/scripts/inline-assets.py page.src.html page.html`. It turns local images, stylesheets and scripts into inline data, and the source copy stays editable.
-- Gate it, which also takes the phone screenshot:
+- Gate it, which also takes the phone screenshot (of the scripts-off load):
 
 ```bash
 node ~/.claude/skills/digest/scripts/page-check.mjs page.html page.phone.png
-# -> page-check: PASS page.html (17 KB), 7 of 7 tap controls and 2 of 2 sections open, screenshot page.phone.png 1170x2532
+# -> page-check: PASS page.html (23 KB), 0 of 0 tap controls and 2 of 2 sections open, scripts off: 137 of 137 texts reachable and 32 of 32 tap controls respond, screenshot page.phone.png 1170x2532 (scripts off)
 ```
 
   It fails on these:
   - a script, stylesheet, image or iframe that points at the web or at a sibling file, or a CSS `url()` or `@import` outside the page;
   - `fetch`, XHR or an import in a script, any network request at load or on tap, or a missing phone viewport;
   - an em or en dash in the visible text, or a page error at 390 px;
-  - an `aria-expanded` control or a `<details>` section that does not open on tap.
+  - an `aria-expanded` control or a `<details>` section that does not open on tap;
+  - with scripts off at 390 px: a text that no tap reaches, a tap control that changes nothing, or a text that exists only when scripts run.
 - Do not host it. Vercel or any public URL is a deploy and needs Zalo's go. If he wants links instead of files, propose a host in your report and wait.
 
 ## Step 4: send it, text first
@@ -115,6 +117,8 @@ Karpathy's top rung is a narrated "3b1b style" explainer video. We do not use it
 - ❌ Trusting a render because it "looks fine" at thumbnail size. The map example had arrows through a zone title, a word split as "onboardin g-api", and two arrows on one line. Each passed a glance, and each is now a checker warning.
 - ❌ Global `white-space: nowrap` on buttons in a page. It also hit the step headers, which are buttons, and clipped their text at 390 px. Look at the phone screenshot every time.
 - ❌ Sending the diagram and the page together "to be safe". That doubles his reading. One extra, picked by the rule.
+- ❌ Tap controls that need a script. The first kit opened its steps and ran Play, Next and Back from JavaScript. In Telegram's viewer on iPhone the steps did not open (Zalo, 2026-10-05). The kit is now CSS only and the gate walks every page with scripts off.
+- ❌ A class that sets `display` on a `hidden` script extra. `.btn { display: inline-block }` showed the dead Play button with scripts off. The kit now has `[hidden] { display: none !important; }`, and the gate caught it.
 
 ## Files
 
@@ -125,7 +129,7 @@ Karpathy's top rung is a narrated "3b1b style" explainer video. We do not use it
 | `scripts/pick-format.py` (+ `.test.py`) | the extra-format rule |
 | `scripts/diagram.mjs`, `templates/diagram.css`, `templates/diagram.js` | the diagram renderer and its layout checker |
 | `scripts/render.mjs` | zero-dependency Chrome screenshot (DevTools protocol, Node's built-in WebSocket) |
-| `scripts/page-check.mjs` | the page gate and phone screenshot |
+| `scripts/page-check.mjs` | the page gate (scripts on, then scripts off by taps alone) and phone screenshot |
 | `scripts/inline-assets.py` (+ `.test.py`) | pulls local images, CSS and JS into a page |
 | `scripts/send.py` (+ `.test.py`) | text-first delivery to Telegram |
 | `scripts/visual.test.mjs` | tests for the diagram, page and render scripts |

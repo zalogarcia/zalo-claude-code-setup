@@ -217,7 +217,7 @@ echo "            POST $BASE/hooks/:crm_type/:tenant_slug/:agent_slug  (preferre
 echo "voice       POST $BASE/voice/mcp/:tenantId/:agentId"
 echo "            POST $BASE/voice/retell/inbound/:tenantId/:agentId"
 echo "            POST $BASE/voice/retell/post-call/:tenantId/:agentId"
-echo "identities  see $ROOT/.claude/test-identities.md (admin account, test phone +17867810250, Retell agents)"
+echo "identities  see $ROOT/.claude/test-identities.md (admin account, test phone, Retell agents)"
 echo "═══════════════════════════════════════════════════"
 
 if [ "$TUN_STARTED" = 1 ] && [ "$TUN_CODE" != "200" ]; then exit 3; fi

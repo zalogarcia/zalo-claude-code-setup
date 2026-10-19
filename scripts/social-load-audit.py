@@ -21,7 +21,10 @@ Sources
   ledger             ~/.claude/state/social-loads.jsonl (the gate)
 Visits synced from another device (originator_cache_guid set) are excluded,
 subframes are excluded, and a redirect that stays on the same platform counts
-once, so a profile that bounces to a login wall is one load, not two.
+once, so a profile that bounces to a login wall is one load, not two. A page that
+rewrites its own address right after the load (LinkedIn turns /in/<slug> into
+/in/<slug>/) leaves two History rows for one view: that pair counts once too
+(see is_twin).
 
 The browser count and the gate count overlap (a gated Astra load is in both), so
 the machine figure for the local route is their UNION: every browser visit plus
@@ -46,6 +49,7 @@ import sys
 import tempfile
 import time
 from datetime import datetime
+from urllib.parse import urlsplit
 
 HOME = os.path.expanduser("~")
 GATE_PATH = os.path.join(HOME, ".claude", "scripts", "social-gate.py")
@@ -58,6 +62,7 @@ THROTTLE = os.path.join(HOME, "dev", "claude-telegram-bridge", "tg-throttle.json
 WEBKIT_EPOCH_OFFSET = 11644473600  # seconds between 1601-01-01 and 1970-01-01
 SUBFRAMES = (3, 4)                 # AUTO_SUBFRAME, MANUAL_SUBFRAME
 REDIRECT_BITS = 0x40000000 | 0x80000000  # CLIENT_REDIRECT | SERVER_REDIRECT
+TWIN_WINDOW_S = 10.0  # an address rewrite lands 0 to 1 s after the load; the pacing floor is 45 s
 
 
 def load_gate_module():
@@ -87,6 +92,30 @@ def history_sources(cfg):
     for h in sorted(glob.glob(os.path.join(pw, "*", "History"))):
         out.append(("playwright", h))
     return out
+
+
+def page_of(url):
+    """(host without www., path without a trailing slash, query) of a URL."""
+    u = urlsplit(url)
+    host = (u.hostname or "").lower()
+    return (host[4:] if host.startswith("www.") else host, u.path.rstrip("/").lower(),
+            u.query)
+
+
+def is_twin(prev, cur, window=TWIN_WINDOW_S):
+    """Is `cur` the page view `prev`, logged a second time under its rewritten address?
+
+    A site that rewrites the address after the load leaves TWO rows for one view, with
+    no redirect bit and no from_visit link, so the redirect rule cannot pair them.
+    Measured 2026-10-05: 13 of 13 LinkedIn profile views, /in/<slug> then /in/<slug>/,
+    0 to 1 s apart; one of them also dropped its query. Twins name the same host and
+    path, are different strings, carry the same query unless one carries none, and
+    land within `window` seconds. A reload or a second open repeats the SAME string,
+    so it still counts, as does any visit after the window.
+    prev, cur: (epoch, url) of two rows that share a page_of host and path."""
+    (pt, purl), (ct, curl) = prev, cur
+    pq, cq = page_of(purl)[2], page_of(curl)[2]
+    return ct - pt <= window and purl != curl and (pq == cq or not pq or not cq)
 
 
 def read_visits(history_path, since_epoch, platform_of, tmpdir):
@@ -119,7 +148,8 @@ def read_visits(history_path, since_epoch, platform_of, tmpdir):
         con.close()
         os.remove(copy)
     loads, synced = [], 0
-    for vid, vt, from_visit, transition, url, origin in rows:
+    last = {}  # (host, path) -> (epoch, url) of the newest top level row for that page
+    for vid, vt, from_visit, transition, url, origin in sorted(rows, key=lambda r: (r[1], r[0])):
         plat = platform_of(url)
         if not plat:
             continue
@@ -131,7 +161,12 @@ def read_visits(history_path, since_epoch, platform_of, tmpdir):
         if transition & REDIRECT_BITS and from_visit and \
                 platform_of(from_url.get(from_visit, "")) == plat:
             continue
-        loads.append((vt / 1e6 - WEBKIT_EPOCH_OFFSET, plat))
+        row = (vt / 1e6 - WEBKIT_EPOCH_OFFSET, url)
+        page = page_of(url)[:2]
+        prev, last[page] = last.get(page), row
+        if prev and is_twin(prev, row):
+            continue
+        loads.append((row[0], plat))
     return loads, synced
 
 

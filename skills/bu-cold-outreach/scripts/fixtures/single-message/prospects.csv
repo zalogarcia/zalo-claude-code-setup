@@ -1,13 +1,18 @@
-prospect_id,source_rail,metro,business_name
-fx-fresh-fb,maps,Miami,Fixture fx-fresh-fb
-fx-accepted,maps,Miami,Fixture fx-accepted
-fx-friend,maps,Miami,Fixture fx-friend
-fx-connect-new,maps,Miami,Fixture fx-connect-new
-fx-sent-fb,maps,Miami,Fixture fx-sent-fb
-fx-sent-cross,maps,Miami,Fixture fx-sent-cross
-fx-noted-connect,maps,Miami,Fixture fx-noted-connect
-fx-cold,maps,Miami,Fixture fx-cold
-fx-replied,maps,Miami,Fixture fx-replied
-fx-dead,maps,Miami,Fixture fx-dead
-fx-not-in-pipeline,maps,Miami,Fixture fx-not-in-pipeline
-fx-prospects-only,maps,Miami,Fixture fx-prospects-only
+prospect_id,source_rail,metro,business_name,qualified,notes
+fx-fresh-fb,maps,Miami,Fixture fx-fresh-fb,true,
+fx-accepted,maps,Miami,Fixture fx-accepted,true,
+fx-friend,maps,Miami,Fixture fx-friend,true,
+fx-connect-new,maps,Miami,Fixture fx-connect-new,true,li_active: 2026-10-01 https://www.linkedin.com/posts/fixture-connect-new; li_icp: primary
+fx-sent-fb,maps,Miami,Fixture fx-sent-fb,true,
+fx-sent-cross,maps,Miami,Fixture fx-sent-cross,true,
+fx-noted-connect,maps,Miami,Fixture fx-noted-connect,true,
+fx-cold,maps,Miami,Fixture fx-cold,true,
+fx-replied,maps,Miami,Fixture fx-replied,true,
+fx-dead,maps,Miami,Fixture fx-dead,true,
+fx-not-in-pipeline,maps,Miami,Fixture fx-not-in-pipeline,true,li_active: 2026-09-30 https://www.linkedin.com/posts/fixture-not-in-pipeline; li_icp: primary
+fx-prospects-only,maps,Miami,Fixture fx-prospects-only,true,
+fx-connect-pending,maps,Miami,Fixture fx-connect-pending,true,
+fx-friend-pending,maps,Miami,Fixture fx-friend-pending,true,
+fx-friend-new,maps,Miami,Fixture fx-friend-new,true,
+fx-inactive,linkedin,Miami,Fixture fx-inactive,true,li_active: 2026-08-20 https://www.linkedin.com/posts/fixture-inactive; li_icp: primary
+fx-withdraw-early,linkedin,Miami,Fixture fx-withdraw-early,true,

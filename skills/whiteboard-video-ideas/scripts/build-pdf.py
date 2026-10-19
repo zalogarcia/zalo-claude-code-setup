@@ -7,6 +7,10 @@ Spec "kind": "ideas" (cover lists the ideas to pick from) or "plan" (cover lists
 shoot order, long form then its reel). Boards are read from <spec dir>/<folder>/board.png
 (or the video's "board" key, relative to the spec dir) and cropped to the writing surface.
 Set "cover": false in the spec to skip the cover page (one page per video only).
+A filming plan must follow the 4 parts (WHY, WHAT, HOW, WHAT IF): fourpart.py checks it here and
+nothing is rendered when the check fails. The beats print grouped under the 4 part labels, and the
+draw order line is grouped the same way. After rendering, the page count must be one page per
+video plus the cover (exit 1 when a video spills onto a second page).
 Rendered with headless Chrome --print-to-pdf, which writes the file and then hangs, so the
 process is killed once the PDF size is stable.
 """
@@ -22,6 +26,8 @@ import time
 from pathlib import Path
 
 from PIL import Image
+
+import fourpart
 
 REQUIRED = ("num", "code", "folder", "title", "formula", "research", "why", "hook", "beats", "close",
             "reel_headline", "reel_idea", "length", "board_words", "draw")
@@ -52,9 +58,14 @@ h2 { font-size: 12pt; margin: 16px 0 6px; padding-bottom: 4px; border-bottom: 1.
 ul, ol { margin: 0; padding-left: 18px; }
 li { font-size: 10pt; line-height: 1.35; margin: 2px 0; }
 .step { color: #555; white-space: nowrap; }
+.parts { display: grid; grid-template-columns: 0.8in 1fr; margin: 3px 0 3px 18px; }
+.parts > div, .parts > ul { border-top: 0.75px solid #ccc; padding-top: 2px; padding-bottom: 1px; }
+.plabel { font-size: 9pt; font-weight: 700; letter-spacing: 0.08em; line-height: 1.5; }
+.plabel span { display: block; font-size: 7pt; font-weight: 400; letter-spacing: 0; color: #555; line-height: 1.1; }
+.four li b { letter-spacing: 0.04em; }
 .small { font-size: 8.5pt; color: #444; margin-top: 6px; }
 .board { margin-top: 10px; text-align: center; }
-.board img { width: 100%; max-height: 4.75in; object-fit: contain; border: 1px solid #ddd; }
+.board img { width: 100%; max-height: 4.55in; object-fit: contain; border: 1px solid #ddd; }
 .cap { font-size: 8pt; color: #444; text-align: center; margin-top: 2px; }
 .draw { font-size: 8.5pt; color: #222; margin-top: 4px; line-height: 1.3; }
 .reel { margin-top: 8px; border: 1.5px solid #111; border-radius: 6px; padding: 6px 10px; font-size: 10pt; }
@@ -72,6 +83,16 @@ GUIDE = [
     "end with \"link in bio to try it\".",
     "Light from the sides and shoot a little off center (the board is glossy); keep the wall outlet out of the frame.",
     "Every long form ends the same way: try the demo, link below.",
+]
+
+# The 4 parts as the cover prints them. The definition is ../four-part-structure.md.
+FOUR_PARTS = [
+    ("Hook", "the first 5 seconds. One line that names the problem. It opens WHY."),
+    ("WHY", "the problem, about 1 to 1.5 min. Why an owner should care. Draw the problem (red)."),
+    ("WHAT", "the idea, about 1 to 1.5 min. What it really is: one picture, plain words (black, blue)."),
+    ("HOW", "the steps, about 3 to 4 min. How it works in the business, 2 to 3 steps. Draw the fix (green)."),
+    ("WHAT IF", "the outcome, about 1 to 1.5 min. If you do it, if you don't, the one doubt. Draw the payoff."),
+    ("Close", "the demo, link below. No pitch before this line."),
 ]
 
 
@@ -110,15 +131,33 @@ def cover(spec: dict) -> str:
         '<div><span class="sw" style="background:#d62828"></span>Red = the problem or money lost</div>'
         '<div><span class="sw" style="background:#1e9e45"></span>Green = the fix or booked</div></div>'
     )
+    if fourpart.has_parts(spec):
+        out.append('<h2>Every video runs in 4 parts, in this order</h2><ul class="four">')
+        out += [f"<li><b>{e(name)}:</b> {e(text)}</li>" for name, text in FOUR_PARTS]
+        out.append('</ul><div class="small">You draw in the same order: the circled numbers on each board '
+                   "run through WHY, WHAT, HOW, WHAT IF. The part names are not written on the board.</div>")
     out.append("<h2>Filming guide</h2><ul>" + "".join(f"<li>{e(g)}</li>" for g in GUIDE) + "</ul></div>")
     return "".join(out)
+
+
+def step_text(d: dict) -> str:
+    return f'{e(d["step"])} {e(d["what"])} ({e(d["marker"])})'
+
+
+def beat_li(b: dict) -> str:
+    step = f' <span class="step">{e(b["s"])}</span>' if b.get("s") else ""
+    return f"<li>{e(b['t'])}{step}</li>"
 
 
 def draw_line(v: dict) -> str:
     steps = [d for d in v.get("draw", []) if d.get("step") not in (None, "", "none")]
     if not steps:
         return ""
-    parts = [f'{e(d["step"])} {e(d["what"])} ({e(d["marker"])})' for d in steps]
+    groups = fourpart.grouped(steps)
+    if groups:
+        parts = [f"<b>{fourpart.LABEL[p]}</b> " + " &nbsp;".join(step_text(d) for d in ds) for p, ds in groups]
+    else:
+        parts = [step_text(d) for d in steps]
     return '<div class="draw"><b>Draw order:</b> ' + " &nbsp;".join(parts) + "</div>"
 
 
@@ -128,14 +167,20 @@ def video_page(spec: dict, root: Path, i: int, v: dict) -> str:
         kicker = f"{v['code']} · LONG FORM {i} OF {n} · THEN THE REEL"
     else:
         kicker = f"#{v['num']} · IDEA {i} OF {n} · {v['length'].upper()} · THEN A REEL"
-    items = [f"<li><b>Hook:</b> {e(v['hook'])}</li>"]
-    for b in v["beats"]:
-        step = f' <span class="step">{e(b["s"])}</span>' if b.get("s") else ""
-        items.append(f"<li>{e(b['t'])}{step}</li>")
-    items.append(f"<li><b>Close:</b> {e(v['close'])}</li>")
+    hook, close = f"<li><b>Hook:</b> {e(v['hook'])}</li>", f"<li><b>Close:</b> {e(v['close'])}</li>"
+    groups = fourpart.grouped(v["beats"])
+    if groups:
+        rows = "".join(
+            f'<div class="plabel">{fourpart.LABEL[p]}<span>{e(fourpart.GLOSS[p])}</span></div>'
+            f'<ul>{"".join(beat_li(b) for b in bs)}</ul>'
+            for p, bs in groups
+        )
+        body = f'<ul>{hook}</ul><div class="parts">{rows}</div><ul>{close}</ul>'
+    else:
+        body = f'<ul>{hook}{"".join(beat_li(b) for b in v["beats"])}{close}</ul>'
     return (
         f'<div class="page"><div class="kicker">{e(kicker)}</div><h1>{e(v["title"])}</h1>'
-        f'<ul>{"".join(items)}</ul>'
+        f'{body}'
         f'<div class="board"><img src="{board_uri(root, v)}"></div>'
         f'<div class="cap">Board: {e(v["board_words"])}</div>'
         f'{draw_line(v)}'
@@ -174,6 +219,18 @@ def render(html_text: str, out_pdf: Path) -> None:
         raise SystemExit(f"FAILED: Chrome wrote no PDF at {out_pdf}")
 
 
+def page_count(pdf: Path) -> int:
+    """Pages in the PDF, read with poppler's pdfinfo; -1 when pdfinfo is not installed."""
+    exe = shutil.which("pdfinfo")
+    if not exe:
+        return -1
+    out = subprocess.run([exe, str(pdf)], capture_output=True, text=True, check=False).stdout
+    for line in out.splitlines():
+        if line.startswith("Pages:"):
+            return int(line.split()[1])
+    return -1
+
+
 def main() -> int:
     if len(sys.argv) != 3:
         print(__doc__, file=sys.stderr)
@@ -187,6 +244,12 @@ def main() -> int:
     if err:
         print(err, file=sys.stderr)
         return 2
+    part_errs = fourpart.check(spec)
+    if part_errs:
+        for line in part_errs:
+            print(f"FAILED: {line}", file=sys.stderr)
+        print("FAILED: the plan does not follow WHY, WHAT, HOW, WHAT IF; no PDF was built", file=sys.stderr)
+        return 2
     root = spec_path.parent
     for v in spec["videos"]:
         board = root / v.get("board", f"{v['folder']}/board.png")
@@ -198,7 +261,15 @@ def main() -> int:
     ]
     doc = f'<!doctype html><html><head><meta charset="utf-8"><style>{CSS}</style></head><body>{"".join(pages)}</body></html>'
     render(doc, out_pdf)
-    print(f"wrote {out_pdf}")
+    got = page_count(out_pdf)
+    if got == -1:
+        print(f"wrote {out_pdf} (pdfinfo not found: count the pages yourself, expected {len(pages)})")
+        return 0
+    if got != len(pages):
+        print(f"FAILED: {out_pdf.name} has {got} pages, expected {len(pages)}: a video spilled onto a "
+              "second page, shorten its bullets", file=sys.stderr)
+        return 1
+    print(f"wrote {out_pdf} ({got} pages: {'the cover plus ' if spec.get('cover', True) else ''}one per video)")
     return 0
 
 

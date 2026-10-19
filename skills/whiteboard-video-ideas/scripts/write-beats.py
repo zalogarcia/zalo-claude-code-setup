@@ -2,12 +2,18 @@
 """Write beats.md per video, plus an optional index .md, from one ideas spec JSON.
 
 Usage: python3 write-beats.py <spec.json> [--index <out.md>]
-The spec's directory is the content root; each video's beats.md goes to <root>/<folder>/beats.md.
+The spec's directory is the content root; each video's beats.md goes to <root>/<folder>/beats.md
+(or to the file name in the video's optional "beats_file" key, for a new version that must not
+replace an older beats.md).
 Spec shape: see ../SKILL.md "Spec fields". Every string must already be free of em and en dashes.
+A filming plan must follow the 4 parts (WHY, WHAT, HOW, WHAT IF): fourpart.py checks it here, and
+nothing is written when the check fails.
 """
 import json
 import sys
 from pathlib import Path
+
+import fourpart
 
 REQUIRED = ("num", "code", "folder", "title", "formula", "research", "why", "hook", "beats", "close",
             "reel_headline", "reel_idea", "length", "board_words", "draw")
@@ -23,6 +29,11 @@ def check_spec(spec: dict) -> str:
         if missing:
             return f"FAILED: video {v.get('num', '?')} missing {', '.join(missing)}"
     return ""
+
+
+def beat_line(b: dict) -> str:
+    step = f"{b['s']} " if b.get("s") else ""
+    return f"- {step}{b['t']}"
 
 
 def beats_md(v: dict) -> str:
@@ -51,9 +62,14 @@ def beats_md(v: dict) -> str:
         "## Beats",
         "",
     ]
-    for b in v["beats"]:
-        step = f"{b['s']} " if b.get("s") else ""
-        lines.append(f"- {step}{b['t']}")
+    parts = fourpart.grouped(v["beats"])
+    if parts:
+        for part, beats in parts:
+            lines += [f"### {fourpart.LABEL[part]} ({fourpart.GLOSS[part]})", ""]
+            lines += [beat_line(b) for b in beats] + [""]
+        lines.pop()
+    else:
+        lines += [beat_line(b) for b in v["beats"]]
     lines += [
         "",
         "## Close (AI demo CTA)",
@@ -74,11 +90,16 @@ def beats_md(v: dict) -> str:
         "",
         "## Draw order",
         "",
-        "| Step | What you draw | Marker | Draw it during |",
-        "| --- | --- | --- | --- |",
     ]
-    for d in v["draw"]:
-        lines.append(f"| {d['step']} | {d['what']} | {d['marker']} | {d['during']} |")
+    if fourpart.grouped(v["draw"]):
+        lines += ["| Part | Step | What you draw | Marker | Draw it during |", "| --- | --- | --- | --- | --- |"]
+        for d in v["draw"]:
+            part = fourpart.LABEL.get(fourpart.norm(d.get("part")), "")
+            lines.append(f"| {part} | {d['step']} | {d['what']} | {d['marker']} | {d['during']} |")
+    else:
+        lines += ["| Step | What you draw | Marker | Draw it during |", "| --- | --- | --- | --- |"]
+        for d in v["draw"]:
+            lines.append(f"| {d['step']} | {d['what']} | {d['marker']} | {d['during']} |")
     lines.append("")
     if v.get("notes"):
         lines += ["## Notes", ""] + [f"- {n}" for n in v["notes"]] + [""]
@@ -99,7 +120,7 @@ def index_md(spec: dict) -> str:
             f"- Why: {v['why']}",
             f"- Board: {v['board_words']} (`{v['folder']}/board.png`)",
             f"- Reel: \"{v['reel_headline']}\"",
-            f"- Beats: `{v['folder']}/beats.md`",
+            f"- Beats: `{v['folder']}/{v.get('beats_file', 'beats.md')}`",
             "",
         ]
     return "\n".join(lines)
@@ -123,12 +144,19 @@ def main() -> int:
     if err:
         print(err, file=sys.stderr)
         return 2
+    part_errs = fourpart.check(spec)
+    if part_errs:
+        for line in part_errs:
+            print(f"FAILED: {line}", file=sys.stderr)
+        print("FAILED: the plan does not follow WHY, WHAT, HOW, WHAT IF; nothing was written", file=sys.stderr)
+        return 2
     root = spec_path.parent
     for v in spec["videos"]:
         folder = root / v["folder"]
         folder.mkdir(exist_ok=True)
-        (folder / "beats.md").write_text(beats_md(v))
-        print(f"wrote {folder / 'beats.md'}")
+        out = folder / v.get("beats_file", "beats.md")
+        out.write_text(beats_md(v))
+        print(f"wrote {out}")
     if index_out:
         index_out.write_text(index_md(spec))
         print(f"wrote {index_out}")

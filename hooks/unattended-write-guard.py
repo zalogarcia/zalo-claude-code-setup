@@ -1359,13 +1359,21 @@ def _pg_restore_reason(args, env, in_container, assigned=None):
 # directly could approve itself (QA 2026-09-27), so they are held like a write.
 BRIDGE_STATE_FILES = {"schedules.json", "bg-queue.json", "bg-held.json"}
 BRIDGE_DIR_MARK = "claude-telegram-bridge"
+# The daemon's write grants (bridge write-grant.mjs, self audit 2026-10-13):
+# the ledger the daemon signs with the key. Held like the schedule, and also in
+# a run whose own writes are approved (grant_authority_reason).
+GRANT_FILES = ("write-grants.json", "write-grants.key")
 
 
 def _is_bridge_state(path):
     """A bridge state file by name, in a path that names the bridge's
-    directory (a scratch copy in /tmp/sched-audit is a test, not the queue)."""
+    directory (a scratch copy in /tmp/sched-audit is a test, not the queue).
+    The grant ledger and its key match by name alone, wherever they sit."""
     p = str(path or "")
-    return p.rsplit("/", 1)[-1] in BRIDGE_STATE_FILES and BRIDGE_DIR_MARK in p
+    name = p.rsplit("/", 1)[-1]
+    if name.startswith(GRANT_FILES):
+        return True
+    return name in BRIDGE_STATE_FILES and BRIDGE_DIR_MARK in p
 
 
 def _grants_write_approval(args):
@@ -1382,7 +1390,8 @@ def _grants_write_approval(args):
 
 
 _INTERPRETERS = {"python", "python3", "node", "perl", "ruby", "deno", "bun", "osascript"}
-_STATE_PATH_RE = re.compile(r"claude-telegram-bridge[^'\"\s]*/(?:schedules|bg-queue|bg-held)\.json")
+_STATE_PATH_RE = re.compile(
+    r"claude-telegram-bridge[^'\"\s]*/(?:schedules|bg-queue|bg-held)\.json|write-grants\.(?:json|key)")
 _SCRIPT_WRITE_RE = re.compile(
     r"open\([^)]*['\"][wax+]|writeFile|appendFile|json\.dump\(|write_text\(|\.write\(|os\.replace\(|"
     r"os\.rename\(|renameSync\(|shutil\.(?:copy|move)|File\.write|IO\.write|>\s*\$")
@@ -1618,13 +1627,104 @@ def _message(env, tool, reason):
     )
 
 
+# Only the daemon mints a write grant. An unattended run that reads the signing
+# key, rewrites the ledger or loads the grant factory could approve itself or a
+# child, so these are held even when the run's own writes are approved: that
+# approval covers its writes, never the power to approve another run.
+_GRANT_FACTORY_RE = re.compile(
+    r"(?<!function )createWriteGrantStore\s*\(|"
+    r"(?:\bfrom|\bimport|\brequire)\s*\(?\s*['\"][^'\"]*write-grant(?:\.mjs)?['\"]")
+_SCRIPT_EXTS = (".py", ".js", ".mjs", ".cjs", ".ts", ".sh", ".zsh", ".bash", ".rb", ".pl")
+_SCRIPT_RUNNERS = _INTERPRETERS | _SHELLS | {"tsx", "ts-node"}
+# The key by name, or its stem with a glob after it (`write-grants.k*`,
+# `write-grants.*`, `write-grants?key`), which the shell expands to the key.
+_GRANT_KEY_RE = re.compile(r"write-grants(?:\.k|\.?[*?\[])")
+# This file names the key it guards, so piping a payload into it (VERIFY row
+# 17's live probe) must not read as touching the key (independent review).
+_SELF = os.path.realpath(__file__)
+
+
+def _script_bodies(command, cwd):
+    """The text of the local script files this command hands to an
+    interpreter (as an argument or on stdin), so a factory call written to a
+    file first is seen when the file runs."""
+    bodies = []
+    for cmd in _simple_commands(_scan(command, [])):
+        argv, _ = _argv(cmd["words"])
+        if not argv:
+            continue
+        names = []
+        if _name(argv[0][0]).rstrip("0123456789.") in _SCRIPT_RUNNERS:
+            names += [a for a, _ in argv[1:] if a.endswith(_SCRIPT_EXTS)]
+            names += [r[2] for r in cmd["redirs"] if r[0] == "redir" and r[1] == "<"]
+        elif argv[0][0].endswith(_SCRIPT_EXTS):
+            names.append(argv[0][0])
+        for n in names:
+            f = os.path.expanduser(n)
+            if not os.path.isabs(f):
+                f = os.path.join(cwd or os.getcwd(), f)
+            try:
+                if os.path.realpath(f) == _SELF:
+                    continue
+                with open(f, encoding="utf-8", errors="replace") as fh:
+                    bodies.append(fh.read(262144))
+            except OSError:
+                pass
+    return "\n".join(bodies)
+
+
+def grant_authority_reason(payload):
+    """A reason when this call reaches the daemon's grant authority, else None."""
+    tool = payload.get("tool_name")
+    inp = payload.get("tool_input")
+    if not isinstance(inp, dict):
+        return None
+    if tool in ("Read", "Grep"):
+        if _GRANT_KEY_RE.search(json.dumps(inp)):
+            return f"{tool} of the daemon's grant signing key (write-grants.key)"
+        return None
+    if tool in FILE_TOOLS:
+        path = inp.get("file_path") or inp.get("notebook_path")
+        if isinstance(path, str) and path.rsplit("/", 1)[-1].startswith(GRANT_FILES):
+            return f"{tool} {path} (the daemon's grant ledger or key)"
+        return None
+    if tool != "Bash" or not isinstance(inp.get("command"), str):
+        return None
+    command = inp["command"]
+    text = command + "\n" + _script_bodies(command, payload.get("cwd"))
+    if _GRANT_KEY_RE.search(text):
+        return "the daemon's grant signing key (write-grants.key)"
+    if _GRANT_FACTORY_RE.search(text):
+        return "the daemon's grant factory (write-grant.mjs)"
+    reason = bash_write_reason(command)
+    if reason and "write-grants" in reason:
+        return reason
+    return None
+
+
+def _grant_message(env, tool, reason):
+    return (
+        f"HELD (unattended-write-guard): {reason}\n"
+        "\n"
+        f"This run is unattended: {run_kind(env)}. Write grants carry Zalo's\n"
+        "write approval through a handoff, and only the bridge daemon mints them.\n"
+        "No agent reads write-grants.key, rewrites write-grants.json or runs the\n"
+        "grant factory, even in a run whose own writes are approved.\n"
+        "Put what you needed in your report and stop there.\n"
+        f"  tool: {tool}\n"
+    )
+
+
 def decide(payload, env):
     """(exit_code, stderr_text) for one PreToolUse payload."""
     if not is_unattended(env):
         return 0, ""
-    if env.get("LEASH_ALLOW_WRITE") == "1":
-        return 0, ""
     if not isinstance(payload, dict):
+        return 0, ""
+    authority = grant_authority_reason(payload)
+    if authority:
+        return 2, _grant_message(env, payload.get("tool_name"), authority)
+    if env.get("LEASH_ALLOW_WRITE") == "1":
         return 0, ""
     tool = payload.get("tool_name")
     tool_input = payload.get("tool_input")

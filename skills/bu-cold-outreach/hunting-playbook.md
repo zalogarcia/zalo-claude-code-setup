@@ -48,11 +48,11 @@ session instruction says otherwise.
    gets 45 and delivers fewer rows on both, which is the honest outcome and goes in the
    report as a number.
    **Two sessions a day, each with its own 45 (added 2026-09-12 evening).** A day may run
-   a research and resolution session (owner names, Step 2F, the open profile check on
-   every LinkedIn row, the drafts, the lint) and then a send session, and each session
-   has its own 45 minute research budget; the send session types and paces only, and
-   every row it sends was drafted, linted and, where relevant, checked for an open profile
-   in the research session. The measured reason: at 20 sends a day the throughput on the
+   a research and resolution session (owner names, Step 2F, the drafts, the lint) and then
+   a send session, and each session has its own 45 minute research budget; the send
+   session types and paces only, and every row it sends was drafted and linted in the
+   research session. (The open profile check that also ran in research was retired with
+   its lane on 2026-10-04, Zalo.) The measured reason: at 20 sends a day the throughput on the
    09-10 to 09-12 ledgers (95 rows touched, 29 drafts, 5,013 seconds) needs 58 minutes of
    research plus 83 minutes of paced sending at the measured mean gap of 218 seconds, 2.3
    browser hours, and one session has stalled at entry 6 before (learnings, 2026-09-11).
@@ -62,20 +62,27 @@ session instruction says otherwise.
    only" message at 03:45 ET in its own fresh Codex thread. It researches from the fire
    until 05:20 ET, about 85 minutes, and stops at 05:20 whatever state it is in, because the
    06:00 session needs codex-bare and Chrome back. It is research and resolution ONLY: no inbox, no health
-   check beyond reading `config.md` for a Facebook hold (a hold means it researches
-   nothing), no drafts, no `notes.json`, no batch, nothing sent. Every owner it verifies is
+   check beyond reading `config.md` for a Facebook hold that covers friend requests (such
+   a hold means it researches nothing; a hold scoped to messages, like the one Zalo
+   narrowed on 2026-10-05, does not stop it, because the block feeds friend requests), no
+   drafts, no `notes.json`, no batch, nothing sent. Every owner it verifies is
    written to `pipeline.csv` at `FOUND` the moment it is verified (Step 6), with the profile
    URL and `verified YYYY-MM-DD HH:MM ET` in `notes`, and it writes
    `evidence/YYYY-MM-DD/research-block/research-ledger.json` as it goes and
    `reports/YYYY-MM-DD-research.md` at the end (rows, loads, minutes, verified, held by
-   reason). It stops early once the `FOUND` Facebook rows ready for a message today
-   (verified, not a pending friend request, not a held identity) reach the Facebook number
-   in `config.md`. The 06:00 session drafts those rows through Step 2b of
+   reason). It stops early once the `FOUND` Facebook rows ready for today's first action
+   (verified, no request sent yet, not a held identity) reach the Facebook number in
+   `config.md`; since 2026-10-04 that first action is the friend request (Zalo), so the
+   number is `facebook_friend_requests_per_day`. The 06:00 session drafts those rows through Step 2b of
    the daily loop without a second research load (a profile verified at 04:30 was seen live
    today, which is what Step 1 asks for, and the send pass re opens every profile before it
    types anyway), and spends its own 45 only on the rows still missing. So a day has two
    research budgets, about 85 minutes before dawn and 45 at 06:00, and one send session;
    never more.
+   **The block also runs the LinkedIn active hunt, Step 2L (added 2026-10-06, Zalo's
+   LinkedIn plan),** first and before any browser work, when its supply check exits 0. A
+   Facebook hold does not stop that part: the hunt loads no page on Zalo's accounts. A
+   Facebook hold that covers friend requests still stops the Facebook research.
    The measured reason, with its method. Pace: the Facebook first sessions read 30 rows in
    44:27 (09-22 session 2) and 44 rows in 44:38 (09-23). Yield on rows that carried a name
    (a 2F.0 candidate or a seed `owner_name`): 16 of 83, 19 percent, counting the new rows
@@ -123,15 +130,19 @@ session instruction says otherwise.
    search.
    **On a Facebook row the one owner search is the Facebook people search, not Google for
    LinkedIn (2026-09-26).** While `linkedin_daily_cold_ceiling` in `config.md` is 0, a
-   closed LinkedIn profile has no lane (no invitation, and InMail needs Premium credits
-   nobody has written down), so a load spent opening one buys nothing, and `config.md`
+   LinkedIn profile has no lane (no invitation, and since 2026-10-04 no open profile or
+   InMail lane either, Zalo), so a load spent opening one buys nothing, and `config.md`
    already says Facebook takes the research budget first. So every row resolves on
    Facebook first: the name comes from Step 2F.0, the seed `owner_name` or the homepage and
    About load, the ONE owner search is `First Last City` in Facebook people search (Step
    2F.3), and the next load is the profile (2F.4). No `"Company" owner linkedin` Google
    search and no LinkedIn profile load on such a row. LinkedIn gets a row only after
    Facebook has refused it (2F.5), as that row's last load, or after the Facebook number is
-   filled. Measured on 2026-09-26: nine of the twelve new rows ran `"Company" owner
+   filled. When the ceiling is above 0 (the live folder since 2026-10-05) and `config.md`
+   still gives Facebook the research budget first, the Facebook number is filled first and
+   the LinkedIn number after it, from rows whose seed row already carries
+   `owner_linkedin_url`, in the tier the ramp hold allows: one profile load each, and each
+   becomes a connect entry with no note. Measured on 2026-09-26: nine of the twelve new rows ran `"Company" owner
    linkedin`, five spent 20 loads and 566 seconds opening LinkedIn profiles that were all
    closed, one row ever reached Facebook, and none drafted. On 09-23 and 09-24 the Facebook
    first shape verified 14 owners at 2 to 4 loads each.
@@ -296,26 +307,29 @@ all the yield was 9.0 percent. **More offline pages will not fix it.**
 
 So a named row without a fact is NOT a hold. Route it:
 
-- **Name AND a qualifying fact** goes to a lane whose message carries the specific: the
-  control DM (the four beats in one message), an open profile message, an InMail, or a
-  note-less connection request whose one message follows the accept (tier D only while the
-  invitation hold is on). The `N1` note was retired on 2026-09-22 with every connection
-  note.
+- **Name AND a qualifying fact** goes to the control, whose message carries the specific:
+  the four beats in one message. Since 2026-10-04 (Zalo) the first action is a friend
+  request with no note on Facebook or a connection request with no note on LinkedIn (tier
+  D only while the invitation hold is on), and the control message goes into the thread
+  after the accept. The open profile message and InMail lanes were retired that day, and
+  the `N1` note on 2026-09-22 with every connection note.
 - **Name, NO fact, TIER D ONLY** goes to the **J arm on Facebook**, and only there. The
   joke opener carries no fact about the business by design, which is exactly why the budget
   line above gives a J arm row no evidence load. It still needs 2F.4, the owner's personal
   profile, which is browser work. **The tier is not optional:** the J arm is Facebook only
-  and tier D only, 20 sends (`templates/messages.md` "Test arm J", and `SKILL.md` on the two
-  measured arms), and the invitation tier rule reserves A and C for the lanes that deliver
-  on send. A tier A or C row must never be drafted as `A-fb-J1` or `C-fb-J1`; the lint does
+  and tier D only, 20 sends (`templates/messages.md` "Test arm J", and `SKILL.md` on the
+  measured arm), and a tier A or C row carries its own fact, so it takes the control. Like
+  every Facebook row since 2026-10-04 the J row's first action is the friend request, and
+  the joke goes into the accepted thread. A tier A or C row must never be drafted as `A-fb-J1` or `C-fb-J1`; the lint does
   not catch it because it checks channel and family, not tier, so this rule is the only
   guard.
 - **A tier A or C row is not factless just because the evidence miner found nothing.**
   Their fact is their own seed evidence, which is a different artifact: tier A's hiring post
   for the phones, tier B's mystery call result, tier C's live ad. The miner only looks for a
   timed reachability quote in reviews, which those tiers do not need. Confirm the seed
-  evidence is still live per Step 1 and route the row to the control DM, an open profile
-  message or an InMail. If the seed evidence is DEAD, Step 1 demotes the row to tier D
+  evidence is still live per Step 1 and route the row to the control: the friend request or
+  the note-less connection request first, the control message after the accept (Zalo,
+  2026-10-04; open profile and InMail are retired). If the seed evidence is DEAD, Step 1 demotes the row to tier D
   first, and only then does the bullet above apply.
 - **No name** is a hold, and after 2026-09-13 it is a hold nothing offline can lift.
 
@@ -406,7 +420,11 @@ the cover photo or a recent post has to name THIS business in THIS metro. That c
 from Step 3.2 and it does not get relaxed for a test arm. Record the exact profile URL in
 the batch entry.
 **Research reads the profile and does not open the chat (2026-09-26).** Record whether
-the profile shows a Message button; do not click it. The Messenger chat is the heaviest
+the profile shows a Message button; do not click it. Since 2026-10-04 also record the
+friend button exactly as shown, because the friend request is the Facebook first action
+(Zalo): Add Friend (the row takes a friend request), Friends (write `friend_request:
+already_friends`, and the one message is drafted with no request), or Cancel Request (a
+request is already pending; Step 2b of the daily loop owns it). Do not click it in research. The Messenger chat is the heaviest
 page action in the session and the one that stalls: 23 of the 33 rows in the 09-22 to 09-26
 ledgers that opened a chat or composer carry a "Loading messages" or "recheck before send"
 caveat anyway, and on 2026-09-26 browser control failed on Facebook four times. The chat is
@@ -414,8 +432,8 @@ opened once, by the send pass, which has to open it to type anyway (SKILL.md Ste
 send pass types and paces"); a restriction found there makes that entry `PULLED`. Measured
 cost of the move: of the 20 owners whose personal profile research verified from 09-22
 session 2 to 09-24 (18 drafted or held only for the size flag, plus these two), two had a
-chat that refused messages and were held (`fb0e4c8bef`, "You can't message this account";
-`bd932c3957`, "can't access this chat yet"). So expect about one entry in ten to be pulled
+chat that refused messages and were held (`9ff13f56cd`, "You can't message this account";
+`f5d1393ec3`, "can't access this chat yet"). So expect about one entry in ten to be pulled
 at send time instead of held at research.
 
 **2F.5. No verified personal profile.** The Facebook channel for that row is closed. Try
@@ -428,6 +446,208 @@ exists (an auto responder answered, the owners never saw it).
 While the personal profile is open, take whatever true detail is free for the `side_note`
 field. The J arm's messages do not use it, but the moment he replies, Zalo does.
 
+## Step 2L, the LinkedIn active rail: the Apify hunt (Zalo, 2026-10-06)
+
+Where every LinkedIn connection request comes from since 2026-10-06. HVAC and plumbing owner
+operators rarely log in (0 of 41 September invites accepted; 2 of 37 checked owners active in
+30 days), so the hunt finds people in the primary LinkedIn ICP who posted on LinkedIn in the
+last 30 days, on Apify's servers, at no LinkedIn page load on Zalo's account. Zalo approved
+Apify for it at a few dollars per 1,000 results, and not Sales Navigator ("Ok go w
+recommendations").
+
+**RETIRED 2026-10-16 for new LinkedIn prospects from the day the `linkedin_icp: offer` line is
+in `config.md`** (Zalo: "I mean who sell offers"; SKILL.md, the offer owner section). From that
+day the 03:45 block runs Step 2O instead. This step stays as written for the history and for a
+switch back.
+
+**The ICP it hunts.** General managers, operations managers (field, service or customer
+operations included), call center, CSR, customer experience and dispatch managers, marketing
+managers and directors, and owners, presidents and CEOs (a plain "Vice President" at a
+company this size, but no VP of sales, construction or business development), at residential
+home service companies (HVAC, plumbing, electrical, roofing) with 20 to 200 staff (LinkedIn's
+11 to 50 and 51 to 200 bands), anywhere in the US.
+
+**When.** In the 03:45 research block, when the supply check says the list is short:
+
+    python3 ~/.claude/skills/bu-cold-outreach/scripts/li-active-hunt.py --supply
+
+It counts what the lint would let through tomorrow: unsent active primary rows (`li_icp:
+primary`, an `li_active` within 30 days of tomorrow, no `CONNECT` row, no message, pipeline
+row absent or `FOUND`, no headline mismatch) against the 7 day number of the ramp step in
+force (35, 50, 75 or 100). Exit 0 means hunt now; exit 1 means the list is long enough.
+
+**How.** One query slice per call, each under 8 minutes, until the want is reached:
+
+    python3 ~/.claude/skills/bu-cold-outreach/scripts/li-active-hunt.py --actor-name astra \
+        --cap-usd 5 --month-cap-usd 20 --want 40 --query "residential HVAC" --pages 8
+
+Queries, in this order, each once per start page: "residential HVAC", "heating and air",
+"plumbing", "heating and cooling", "home services", "residential plumbing", "residential
+electrical", "residential roofing", "HVAC". A slice already in the hunt's ledger is skipped;
+the next slice of a query is `--start-page 9`. Exit 0 done; exit 75 the time budget ran out
+with a run still going (run the same command again, it collects that run and pays nothing
+twice); exit 3 the spend cap, the month cap, the Apify account's monthly limit or the pacing
+gate stopped it (stop the hunt and put its STOPPED line in the report). The caps of 5 a day
+and 20 a month are M's numbers inside Zalo's approval; only Zalo raises them.
+
+**What the four stages do and cost** (prices read from the actor before every run, the worst
+case set as Apify's own `maxTotalChargeUsd` on the run, the real cost read after it settles):
+
+1. **search**, `harvestapi/linkedin-profile-search`: the query, current title in the ICP
+   titles, current company headcount 11 to 50 or 51 to 200, United States, the trade
+   contractor industries, and LinkedIn's own "posted on LinkedIn in the last 30 days" filter.
+   About 0.10 USD a page of 25 profiles.
+2. **posts**, `harvestapi/linkedin-profile-posts` on the people who pass the title, trade,
+   franchise, business already known and checked inactive in 14 days filters: the newest own
+   post in the last month (a repost with no words of their own does not count), with its date
+   and link. About 0.002 USD a post and 0.001 for no result.
+3. **company**, `harvestapi/linkedin-company` on their companies (by name when the position
+   links no company page, kept only when the names match): website, headcount band,
+   headquarters, description, specialities. About 0.004 USD a company.
+4. **write**: kept only with a website, headcount 11 to 200, US headquarters, no franchise or
+   roll up brand (the seed builder's list), no recruiter, supplier, manufacturer or agency in
+   the name or industry, a home service trade, and residential work shown in the company's
+   own description, specialities or tagline. One row per business.
+
+**The dedupe.** `prospect_id` is the sha1 of the domain, the seed builder's own rule, and a row
+is written only when its id, its domain and the person's profile are in none of
+`prospects.csv`, `pipeline.csv` and `sent-log.csv` (the business name is checked before the
+posts are paid for).
+
+**The row.** The 38 column contract, `source_rail` linkedin, `metro` `LinkedIn active rail
+(US)`, tier D (hiring and ad signals are not checked by the hunt), `owner_name` and
+`owner_title` the person, `owner_linkedin_url` their profile, and in `notes`:
+`li_active: YYYY-MM-DD <post link>; li_icp: primary; li_source: ...; headcount: 51-200;
+company_li: ...`. prospects.csv is backed up once a day before the first append, and the
+append is checked (38 columns on every row, the row count up by exactly the rows written) and
+undone from the backup when the check fails.
+
+**Measured on 2026-10-06** (the first hunt, 9 query slices, 1,111 profiles searched): 88 rows
+written for 8.56 USD in all, about 0.10 USD a row. Most profiles fall at the title and trade
+filter; most companies that fall later are commercial or industrial contractors (no
+residential work shown) or outside 11 to 200.
+
+**The ledger.** Every run, its worst case, its settled cost and its events in
+`evidence/<day>/li-hunt/ledger.json`, the raw stage data beside it, and who was checked in
+`evidence/li-hunt-seen.json` (a person checked inactive is not paid for again for 14 days).
+
+**After the hunt.** These rows are drafted as `"kind": "connect"` entries like any LinkedIn
+row: the homepage load of Step 0 (with the size rule of Step 5 for these rows), no LinkedIn
+profile load in research, and the send pass reads the headline and the Activity card on its
+one load. Newest post first: a row whose `li_active` is more than 30 days old is refused by the
+lint, and the hunt does not re date old rows yet (`OPEN-GAPS.md` #12).
+
+**The backup tier** (`li_icp: backup`, marketing and AI agencies that serve home service
+companies) has no hunt yet (`OPEN-GAPS.md` #13). Until it does there are no backup rows, and
+when the primary list runs out the day sends fewer.
+
+**Never** open LinkedIn in the browser for the hunt, never use Sales Navigator for it, never
+raise the caps without Zalo's word, and never edit an existing row of prospects.csv.
+
+## Step 2O, the offer owner hunt (Zalo, 2026-10-16; ON from 2026-10-22, connections only)
+
+The LinkedIn ICP Zalo chose on 2026-10-16: "So for the ICP on LinkedIn, I want to target offer
+owners", then "I mean who sell offers". People who sell their own program or service through
+sales calls or DMs: coaches, consultants with their own practice, course and program creators,
+mastermind and cohort owners. Who is in and who is out, and the offer pitched, are in SKILL.md,
+"The offer owner ICP on LinkedIn, CONNECTIONS ONLY, 40 a day". This step is how the rows are
+found. The switch line is in `config.md` from 2026-10-22, and from that day the 03:45 block runs
+it every weekday (`schedules/120-research-offer-owners.txt`, the script run directly, no
+codex-bare):
+
+    python3 ~/.claude/skills/bu-cold-outreach/scripts/li-active-hunt.py --supply --icp offer
+    python3 ~/.claude/skills/bu-cold-outreach/scripts/li-active-hunt.py --icp offer --next-slice \
+        --pages 4 --actor-name astra --cap-usd 2.5 --month-cap-usd 20 --out prospects-offer-owners.csv
+
+`--next-slice` picks the ONE next query and start page that no offer ledger has paid for
+(queries in the order below, all at page 1, then all at page 5, and so on), so no search page is
+bought twice; the 2.5 USD day cap is set so a slice is never cut by it (a cut slice is not
+`done`, so the next day would pay its search again). One slice a weekday is about 0.75 USD and about 26 usable rows on the pilot's
+numbers: about 130 rows a week, about 16.5 USD a month, inside the 20 USD month cap. 40 requests
+a day needs about 200 a week; that is about 25 to 33 USD a month (OPEN-GAPS #21), and only Zalo
+raises the cap.
+
+**Ty's checks** (Zalo, 2026-10-16 about 6:15 PM ET: coaches and consultants ACTIVE per Ty's
+guide, "the photo, the headline and the last post or comment"). The posts stage keeps the
+author's headline and profile photo. A profile with no real photo (`photo_check`: a LinkedIn
+profile photo URL, framed or not) or an empty or generic headline (`headline_check`: bare role
+words, LinkedIn's default "Title at Company", only their name or their company's name) is
+dropped, and the person is not paid for again for 14 days. Every row kept carries `li_photo:
+yes; li_headline_ok: yes`, and `li_headline:` is the real headline. Rows hunted before the
+checks get the marks from the posts evidence on disk with `--ty-backfill` (no actor run).
+
+**How.** The same script, the same four stages, the same gate, caps and ledger as Step 2L, with
+`--icp offer`:
+
+    python3 ~/.claude/skills/bu-cold-outreach/scripts/li-active-hunt.py --icp offer \
+        --actor-name astra --cap-usd 5 --month-cap-usd 20 --want 40 --pages 4 \
+        --out prospects-offer-owners.csv --query "coaching program"
+
+Queries, in this order, each once per start page: "coaching program", "business coach",
+"online course", "high ticket", "mastermind", "consultant", "sales coach", "accelerator". The
+supply check (`--supply`) counts offer rows once the switch is on. `--want` is checked between
+queries, so a run can pass it by up to one query's rows (OPEN-GAPS #16).
+
+**What the four stages do differently.**
+
+1. **search**: titles Founder, Co-Founder, Owner, CEO, Coach, Business Coach, Consultant, Course
+   Creator, Creator, Mentor; company headcount bands B and C (1 to 50); person industries
+   Professional Training and Coaching (105), E-Learning Providers (132), Business Consulting and
+   Services (11), Strategic Management Services (102), Wellness and Fitness Services (124); US;
+   LinkedIn's own "posted in the last 30 days" filter. Marketing and advertising industries are
+   left out on purpose: agencies were the reading Zalo did not choose.
+2. **candidates**, before any post is paid for: an owner, founder, coach or consultant title
+   (never an employee title: senior consultant, associate, manager, a coach at someone else's
+   company); no agency, recruiter, software, regulated, clinical or trade business in the company
+   name or title; no competing or regulated service in the person's summary, matched as PHRASES
+   ("AI automation", "appointment setting", "high ticket closer", "licensed therapist",
+   "realtor"), never as bare words, because the first slice threw out 18 real coaches who only
+   mentioned AI, psychology or a past job as a recruiter; and an offer word in the summary, the
+   title or the company name.
+3. **posts** and **company**: as Step 2L.
+4. **write**: a website of its own (a link page, a booking page or a course platform's bare
+   domain is not one), 50 staff or fewer, a US headquarters, no excluded industry (marketing and
+   advertising services, staffing, software, financial, real estate, insurance, mental health,
+   individual and family services, PR, retail, schools), and an offer shown. One row per
+   business, deduplicated against prospects.csv, pipeline.csv, sent-log.csv and every offer file.
+
+**The row.** The 38 column contract, `source_rail` linkedin, `metro` `LinkedIn offer owner rail
+(US)`, tier O, `category` coaching, consulting, course, program or training, and in `notes`:
+`li_active: YYYY-MM-DD <post link>; li_icp: offer; offer_signal: ...; offer_strength: strong or
+plain; li_source: ...; headcount: ...; company_li: ...; cta_url: ...; li_headline: ...;
+li_post_head: ...` (the headline and the post head flattened to one line, no `;`, no `|`, no
+dashes). `offer_strength: strong` means a funnel in the person's OWN headline, About opening or
+title (a program, a cohort, a call to book, an application) or a booking link as the company
+page's call to action. Draft strong rows first.
+
+**The file.** Offer rows go ONLY to a `prospects-offer-owners*.csv` file in the working folder
+(`--out`; the script refuses `prospects.csv` and any path outside the folder), created with the
+bare header on first write, backed up once a day as `<file>.bak-YYYYMMDD` (not `.csv`, so the
+lint never reads a backup as rows). The lint and the hunt read every such file beside
+`prospects.csv`.
+
+**Measured on 2026-10-16** (the pilot, 5 query slices of 4 pages: coaching program, business
+coach, online course, high ticket, mastermind): 363 profiles searched, 130 rows written, 22 of
+them strong. One clean pass of the 5 slices cost about 4.80 USD (about 0.04 USD a row); the
+ledger reads 6.09 USD settled because the filters were tuned three times and some posts and company
+stages were paid again. Most profiles fall at the summary phrase
+filter and at "no website of its own"; most companies that fall later are agencies or regulated.
+The pilot file holds the best 50 (strong first, then 10 staff or fewer, then coaching, course
+and program before consulting, then the newest post); the other 80 are in
+`prospects-offer-owners-reserve.csv`. About 1 in 10 still looks borderline on a read (an
+employee title the filter missed, an environmental consultant, a dietitian, an AI trainer):
+Step 5 disqualifies late, as for every row.
+
+**After the hunt.** Drafted as a note-less `"kind": "connect"` entry (variant `O-li-P1`), no
+LinkedIn profile load in research. The send pass reads the photo, the headline and the Activity
+card on its one load per request and skips and marks a row that fails (SKILL.md, the offer owner
+section, item 10). CONNECTIONS ONLY: no message is ever drafted for an offer row; Zalo DMs every
+accept by hand, and the accept report gives him the opener fact (the post, the booking link or
+the offer) from these notes.
+
+**Never** open LinkedIn in the browser for the hunt, never use Sales Navigator, never write an
+offer row into prospects.csv, never raise the caps without Zalo's word.
+
 ## Step 3, pick the channel
 
 Only channels marked active in `config.md` count, and only accounts Zalo is actually
@@ -437,59 +657,42 @@ without searching.
 **Priority order:**
 
 1. **LinkedIn, the owner's own profile.** Best channel for owner operators at this size.
-   Three lanes inside the one daily cap of 15, checked in this order (lanes added
-   2026-09-12 evening; the counting rules are in the sent-log section of `SKILL.md`):
-   **First, the open profile check, one click.** Open the profile while not connected and
-   click Message. A free composer means the owner is an Open Profile Premium member: the
-   row is an open profile send, variant `<tier>-li-O1`, the one message in the control
-   shape inside the 420 character limit the lint applies to every LinkedIn text, delivered
-   on send with no accept gate. An InMail credit prompt
-   or a Sales Navigator upsell means the profile is closed: close it and move on. Either
-   way record `open_profile: yes|no` in the pipeline notes; measured 2026-09-08, every
-   owner profile opened was closed, and the share in this ICP is being measured on every
-   row from now on.
-
-   **Check the flagged rows FIRST (2026-09-13).** The Apify export we already paid for
-   carries a top level `openProfile` boolean, and it is the WRONG field: it reads false on
-   1,345 of 1,345 profiles, including one owner whom a live session confirmed the same
-   morning as having a free composer. One falsification is enough, so the click stays
-   mandatory and `openProfile` is never read as a negative. What the export IS good for is
-   ORDER: Open Profile is a Premium feature, so `premium` is a necessary condition, and the
-   rows carrying `premium` true AND `composeOptionType` PREMIUM_INMAIL are 18 of our 110
-   owner rows. Check those 18 before the other 92: same information, about 9 minutes of
-   clicking instead of 55. The flags joined to 110 of 110 owner rows with zero unmatched,
-   so this costs nothing to apply. It is a prioritisation hypothesis with one positive
-   data point, and checking the 18 first is itself the test: after 18 rows the hit rate
-   inside the flagged set is measured. Our owners are 23.6 percent Premium against 52.0
-   percent across the whole harvest, which is independent reason to expect the low end of
-   the 5 to 40 percent open share.
-   **Second, InMail for a closed tier A profile, then tier C, A first** (`<tier>-li-I1`),
-   inside `inmail_credits_per_month` in `config.md`, delivered on send.
-   **Third, the connection request with NO note** (option A, Zalo 2026-09-22), the default
-   for every other closed profile, and tier D only while the ramp hold in `config.md` is
-   on. Open More, then Connect, then **Send without a note**; never Add a note. In
+   **One lane since 2026-10-04: the connection request with NO note** (Zalo: "lets send
+   connection request without a note first"; no note since option A, 2026-09-22). The open
+   profile message (`<tier>-li-O1`) and the InMail (`<tier>-li-I1`) lanes that ran from
+   2026-09-12 to 2026-10-03 are retired as cold first touches: no open profile click, no
+   `open_profile` note, no InMail (credits for cold use are 0), and the lint refuses both
+   ids. Their six `O1` rows in `sent-log.csv` stay as history, each that prospect's one
+   message. Every LinkedIn row gets the connection request, any tier, and only when its notes
+   show the person active on LinkedIn in the last 30 days (`li_active`, Zalo, 2026-10-06; the
+   tier D only rule of the ramp hold is retired). Open More, then Connect, then **Send without a note**; never Add a note. In
    `notes.json` it is an entry with `"kind": "connect"` and an empty text, and the lint
    fails any text. The one message goes out only after the connection is accepted (Step 2b
    of the daily loop picks that up), drafted per `templates/messages.md`. A connection request
-   counts against BOTH budgets, the 80 per week limit AND that day's LinkedIn cold first
-   touch number (corrected 2026-09-12; this line used to say "not the 15 DMs per day",
+   counts against BOTH budgets, the 7 day number of the ramp step (80 a week until
+   2026-10-06) AND that day's LinkedIn cold first touch number (corrected 2026-09-12; this line used to say "not the 15 DMs per day",
    which left invitations with no daily brake at all). **Log it as a row in
    `sent-log.csv` with `stage` set to `CONNECT`**, because those rows are the only
-   denominator the 80 per week cap has: count the last 7 days of them before sending
-   another. Leave the pipeline row at `FOUND` with the pending request in the notes, so
-   Step 2b of the daily loop picks it up and checks for an acceptance. The pipeline row
-   becomes `SENT` only when a MESSAGE goes out.
+   denominator the 7 day number has: count the last 7 days of them before sending
+   another. Leave the pipeline row at `FOUND` with `connection_request: pending
+   YYYY-MM-DD` in the notes, so Step 2b of the daily loop picks it up, checks for an
+   acceptance and writes `connection_request: accepted YYYY-MM-DD`, the marker the lint
+   needs before the one message. The pipeline row becomes `SENT` only when a MESSAGE goes out.
 2. **The owner's personal Facebook profile, and ONLY that (Zalo, 2026-09-09).** A business
    page is not a channel: its inbox goes to whoever manages the page, lands in a filtered
    folder, and answers with an auto-responder (one prospect's page, 2026-09-09: "Thanks for messaging
    us, we'll get back to you soon", the owners never saw it). If the personal profile
    cannot be verified (the intro, work field, cover or posts name the business), the
    Facebook channel for that row is closed: try LinkedIn or Instagram, else `NO_CHANNEL`.
-   Never message the page as a fallback. A verified personal profile takes ONE of two
-   Facebook lanes on a given day, and the batch entry says which: the cold DM now, or the
-   friend request first (`FRIEND` row, its own daily number in `config.md`, the one
-   message into the accepted thread later; Zalo's written yes, 2026-09-12). Never both on
-   one prospect: a prospect who got the DM has had their one message. Miami rows go first
+   Never message the page as a fallback. **A verified personal profile gets a friend request
+   with no note first, every tier (Zalo, 2026-10-04: "Lets add the send friend request
+   first rule then").** It is a `FRIEND` row against its own daily number in `config.md`,
+   and the one message goes into the accepted thread later (Step 2b writes
+   `friend_request: accepted YYYY-MM-DD`, which the lint needs). The cold DM to a non
+   friend, the other Facebook lane until that day, is retired: three of them hit the
+   message request limit on 2026-10-04. An owner whose profile already shows Friends skips
+   the request (`friend_request: already_friends`). Never a request after a message: a
+   prospect who got a message has had their one message. Miami rows go first
    on Facebook, for the delivery reason in `config.md`.
 3. **Instagram DM.** Use when the account is active, meaning it posted within the last
    month or so. DMs from non followers land in Requests, which many owners rarely check,
@@ -546,6 +749,11 @@ notes:
   clearly dormant. This is a soft signal, not a hard rule; it only matters alongside a
   thin listing and no tech signals.
 
+**On a LinkedIn active rail row (`li_icp: primary`, 2026-10-06) the size rule is the other
+way round.** That ICP is 20 to 200 staff, so a careers page with a CSR department, a call
+center or a dispatcher team is the fit, not a kill; kill only below about 20 staff or above
+about 200, or on a franchise, commercial only or an existing AI chat.
+
 **The seed's `size_flag` is not a hold (2026-09-26).** `size_flag = large` means the
 business has 801 to 1,500 Google reviews, and the seed filter KEPT those rows on purpose
 (`SEED-REPORT.md`, point 7: review count is a revenue proxy); `small` means 60 to 99. The
@@ -583,5 +791,6 @@ down in this order and say in the report which step was reached:
    cannot be pasted into another company's DM.
 
 Never generate prospects. `prospects.csv` is produced elsewhere and this skill never
-modifies it. If it is exhausted, that is a finding for the report, not a problem for Astra
+edits a row of it; the one exception is Step 2L, which appends new LinkedIn active rows
+through its script (Zalo, 2026-10-06). If it is exhausted, that is a finding for the report, not a problem for Astra
 to solve by widening the filters.

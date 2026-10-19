@@ -22,7 +22,7 @@ export const meta = {
     {
       title: "Verify",
       detail:
-        "one fable agent audits the opus fan-out's aggregate output for saturation, empty facets, invented taxonomy slugs and sampling honesty",
+        "one fable agent audits the opus fan-out's aggregate output for saturation, empty facets, invented taxonomy slugs and sampling honesty; a Fable wall is probed first, and a walled or dead verifier leaves a pending block that scripts/fable-verify.py completes from the saved facets file",
     },
   ],
 };
@@ -235,6 +235,35 @@ const MANIFEST_SCHEMA = {
       type: "string",
       description: "stderr if the script failed; empty string otherwise",
     },
+    previous_runs: {
+      type: "array",
+      description:
+        "one record per earlier manifest in the usage-data dir: did that run also leave a facets file and a report",
+      items: {
+        type: "object",
+        required: ["date", "manifest", "facets", "report"],
+        properties: {
+          date: { type: "string" },
+          manifest: { type: "boolean" },
+          facets: { type: "boolean" },
+          report: { type: "boolean" },
+        },
+      },
+    },
+    missing_runs: {
+      type: "array",
+      items: { type: "string" },
+      description: "dates whose run wrote a manifest but no facets file: weeks never analysed",
+    },
+    gap_days: {
+      type: "integer",
+      description:
+        "days between the previous manifest's window_end and this window_start; 0 when none. Sessions active only in the gap are in no manifest.",
+    },
+    previous_window_end: {
+      type: "string",
+      description: "window_end of the most recent previous manifest, or empty",
+    },
   },
 };
 
@@ -397,9 +426,16 @@ const STUB_SCHEMA = {
 
 // ---- helpers -------------------------------------------------------------------
 function classifyError(err) {
+  // 2026-10-13 P1: "You've reached your Fable limit", "You've hit your session
+  // limit" and "You're out of usage credits" matched neither limit test. A
+  // Fable wall usually arrives as a NULL return (the runtime swallows the 429),
+  // so the Verify stage also probes the wall state itself; this classifier
+  // names the cause when the message does reach the script.
   const m = String((err && err.message) || err || "").toLowerCase();
   if (!m) return "empty_return";
-  if (m.includes("usage limit") || m.includes("rate_limit")) return "usage_limit";
+  if (/fable limit/.test(m)) return "fable_limit";
+  if (m.includes("usage limit") || m.includes("rate_limit") || /limit|429|out of usage|session limit/i.test(m))
+    return "usage_limit";
   if (m.includes("inaccessible") || m.includes("model_not_found"))
     return "model_inaccessible";
   if (m.includes("overloaded") || m.includes("529")) return "overloaded";
@@ -407,15 +443,144 @@ function classifyError(err) {
   return "unknown:" + m.slice(0, 80);
 }
 
+// The raw message's first 80 characters, kept next to the class so a misfiled
+// class can be read back from the run record.
+const errorDetail = (err) => String((err && err.message) || err || "").slice(0, 80);
+
 async function tryAgent(prompt, opts) {
-  // Returns {result, error_class}. A thrown error and a null return are both
-  // failures; only the thrown one carries a class worth recording.
+  // Returns {result, error_class, error_detail}. A thrown error and a null
+  // return are both failures; only the thrown one carries a message.
   try {
     const r = await agent(prompt, opts);
-    return { result: r, error_class: r ? null : "empty_return" };
+    return { result: r, error_class: r ? null : "empty_return", error_detail: "" };
   } catch (e) {
-    return { result: null, error_class: classifyError(e) };
+    return { result: null, error_class: classifyError(e), error_detail: errorDetail(e) };
   }
+}
+
+// ---- Fable wall (self-audit 2026-10-13 P3) --------------------------------------
+// FABLE_WALL_FALLBACK: this script routes its fable-pinned stages around a Fable
+// usage wall instead of letting them die on it. The marker is what
+// agent-model-guard looks for before it lets a fable-pinning Workflow run while
+// Fable is walled.
+//
+// Two facts shape this. A fable agent() that hits the wall returns null: the
+// runtime swallows the 429, so the script never sees "You've reached your Fable
+// limit" and cannot name the cause. And a workflow script cannot read files, so
+// it cannot read the wall state the bridge publishes either. One cheap opus agent
+// reads it (~/.claude/state/model-limits.json, the wall fields only, never an
+// account credential) and reports it as structured data.
+//
+// The fallback for a VERIFIER stage is OpenAI Codex, a different model family,
+// reached through an opus RELAY agent whose only job is to run codex-run.sh and
+// hand back Codex's JSON unchanged. Rerunning the stage on opus would put the
+// same family that authored the work in the verifier's seat, which is the
+// failure this exists to stop (d6ef8f8b: two opus passes missed an Import
+// regression that the Codex review caught).
+const FABLE_STATE_FILE = "~/.claude/state/model-limits.json";
+const CODEX_RUN = "~/.claude/skills/codex/codex-run.sh";
+
+const FABLE_WALL_SCHEMA = {
+  type: "object",
+  required: ["fable_walled", "until", "read_ok"],
+  properties: {
+    fable_walled: {
+      type: "boolean",
+      description:
+        "true only when the script printed walled=true; false for walled=false or any read failure",
+    },
+    until: {
+      type: "string",
+      description: "the until= value the script printed, verbatim, or empty",
+    },
+    read_ok: {
+      type: "boolean",
+      description: "false when the script printed read_error= or did not run",
+    },
+  },
+};
+
+const FABLE_WALL_PROMPT = `Run exactly this one command in the FOREGROUND and report what it printed. Do nothing else: no other command, no file reads, no commentary.
+
+python3 -c 'import json,os,datetime as D;p=os.path.expanduser("${FABLE_STATE_FILE}")
+try:
+  f=(json.load(open(p)).get("models") or {}).get("fable") or {};u=str(f.get("until") or "");t=D.datetime.fromisoformat(u.replace("Z","+00:00")) if u else None
+  print("walled=%s until=%s" % (str(bool(f.get("blocked")) and t is not None and t>D.datetime.now(D.timezone.utc)).lower(), u))
+except FileNotFoundError: print("walled=false until= read_error=missing")
+except Exception as e: print("walled=false until= read_error=%s" % type(e).__name__)'
+
+Map the output to the schema: fable_walled is true only for walled=true; until is the until= value; read_ok is false when read_error= appears or the command failed.`;
+
+async function probeFableWall(label) {
+  // {fable_walled, until, read_ok}, or a not-walled default when the probe
+  // itself dies: an unknown state must never block a stage that might work.
+  const r = await agent(FABLE_WALL_PROMPT, {
+    label: `fable-wall:${label}`,
+    phase: "Verify",
+    schema: FABLE_WALL_SCHEMA,
+    model: "opus",
+    effort: "low",
+  });
+  return r && typeof r === "object"
+    ? r
+    : { fable_walled: false, until: "", read_ok: false };
+}
+
+function codexRelaySchema(answerSchema) {
+  return {
+    type: "object",
+    required: ["relay_ok", "error"],
+    properties: {
+      relay_ok: {
+        type: "boolean",
+        description:
+          "true only when codex-run.sh exited 0 AND last.md held one JSON object you copied into answer unchanged",
+      },
+      error: {
+        type: "string",
+        description:
+          "empty on success; otherwise the exit code and the first 300 characters of the failure",
+      },
+      codex_out_dir: { type: "string" },
+      answer: answerSchema,
+    },
+  };
+}
+
+function codexRelayPrompt(task, answerSchema, slug) {
+  return `You are a RELAY between a workflow and OpenAI Codex. You are NOT the reviewer.
+
+A workflow stage pinned to the fable model cannot run (Fable is walled, or its agent returned nothing). Route the TASK below to Codex, a different model family, and return Codex's answer UNCHANGED. Do not answer the task yourself, and do not edit, merge, soften or "improve" Codex's answer: you are the same model family as the work under review, so a verdict written by you defeats the purpose of this stage. If Codex fails, set relay_ok false, put the reason in error, and leave answer out.
+
+Every command runs in the FOREGROUND (never run_in_background).
+1. Run: date +%s   and remember the number N.
+2. With the Write tool, create the NEW file /tmp/codex-relay-${slug}-N.md holding: the TASK text between the markers, byte for byte, then a blank line, then this paragraph: "Answer with ONE JSON object and nothing else: no prose, no code fence. It must validate against this JSON Schema: ${JSON.stringify(answerSchema).replace(/`/g, "'")}"
+3. Run: ${CODEX_RUN} --mode ask --cwd "$(git rev-parse --show-toplevel 2>/dev/null || pwd)" --prompt-file /tmp/codex-relay-${slug}-N.md --timeout 540 --ephemeral
+   Its first line names the out dir. Exit 0 is success; 1 or 2 is a failure.
+4. Read <out dir>/last.md. If it holds one JSON object (strip a code fence if Codex added one), copy that object into answer exactly as Codex wrote it, set relay_ok true and error to "", and set codex_out_dir.
+
+=== TASK START ===
+${task}
+=== TASK END ===`;
+}
+
+async function codexRelay(task, answerSchema, { label, phase, slug }) {
+  // Codex's answer (validated by the relay schema) or null. Never a verdict
+  // written by the relay itself: relay_ok false or a missing answer is null.
+  const r = await agent(codexRelayPrompt(task, answerSchema, slug), {
+    label: `codex-relay:${label}`,
+    phase,
+    schema: codexRelaySchema(answerSchema),
+    model: "opus",
+    effort: "low",
+  });
+  if (!r || r.relay_ok !== true || !r.answer || typeof r.answer !== "object")
+    return null;
+  return {
+    ...r.answer,
+    verifier_family: "codex",
+    codex_out_dir: r.codex_out_dir || "",
+  };
 }
 
 const UUIDISH = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -639,7 +804,7 @@ for (const model of [PRIMARY_MODEL, FALLBACK_MODEL]) {
     schema: MANIFEST_SCHEMA,
     model,
   });
-  manifestAttempts.push({ model, error_class: got.error_class });
+  manifestAttempts.push({ model, error_class: got.error_class, error_detail: got.error_detail });
   if (got.result) {
     manifest = got.result;
     break;
@@ -677,6 +842,39 @@ log(
   `Manifest (${manifest.generated_on || "undated"}, ${manifest.window_start} to ${manifest.window_end}): ${manifest.candidate_total} candidates, ${manifest.substantive_count} substantive, ${manifest.trivial_count} trivial`,
 );
 log(`SAMPLING: ${sampling.bias_statement || "no bias statement returned"}`);
+
+// ---- run history: a run that died leaves a manifest and nothing else ----------
+// 2026-10-13 P1: the 10-04 run wrote manifest-7d-2026-10-04.json and no facets
+// file, report or proposals, and nothing told the next run that a week was
+// missing; the 10-04 and 10-13 windows also left two days in no manifest. The
+// script reads the earlier manifests; the workflow says what it found.
+const runHistory = {
+  reported: Array.isArray(manifest.previous_runs),
+  previous_runs: Array.isArray(manifest.previous_runs) ? manifest.previous_runs : [],
+  missing_runs: Array.isArray(manifest.missing_runs) ? manifest.missing_runs : [],
+  gap_days: Number(manifest.gap_days) > 0 ? Number(manifest.gap_days) : 0,
+  previous_window_end: manifest.previous_window_end || "",
+};
+if (!runHistory.reported) {
+  log(
+    "RUN HISTORY NOT REPORTED: the manifest relay returned no previous_runs, so a missing week or a window gap cannot be ruled out.",
+  );
+} else if (runHistory.missing_runs.length || runHistory.gap_days > 0) {
+  const parts = [];
+  if (runHistory.missing_runs.length)
+    parts.push(
+      `MISSING WEEK(S) ${runHistory.missing_runs.join(", ")}: each wrote a manifest but no facets file, so that run died before synthesis and its week was never analysed`,
+    );
+  if (runHistory.gap_days > 0)
+    parts.push(
+      `WINDOW GAP of ${runHistory.gap_days} day(s) between the previous window's end (${runHistory.previous_window_end || "unknown"}) and this window's start (${manifest.window_start}): sessions active only in that gap are in no manifest`,
+    );
+  log(`RUN HISTORY: ${parts.join(". ")}.`);
+} else {
+  log(
+    `RUN HISTORY: ${runHistory.previous_runs.length} previous run(s), no missing week, no window gap.`,
+  );
+}
 
 // ---- reconciliation: a count that does not add up is said out loud -------------
 const reconciliation = {
@@ -789,7 +987,7 @@ const stubBatchResults = batches.length
             model: FALLBACK_MODEL,
           });
         }
-        return { range: [from, to], result: got.result, error_class: got.error_class };
+        return { range: [from, to], result: got.result, error_class: got.error_class, error_detail: got.error_detail };
       }),
     )
   : [];
@@ -798,7 +996,7 @@ const stubs = [];
 const stubFailures = [];
 for (const b of stubBatchResults.filter(Boolean)) {
   if (b.result && Array.isArray(b.result.sessions)) stubs.push(...b.result.sessions);
-  else stubFailures.push({ range: b.range, error_class: b.error_class });
+  else stubFailures.push({ range: b.range, error_class: b.error_class, error_detail: b.error_detail });
 }
 
 // Rescue pass: a dead batch takes 9 sessions down with it. 2026-08-28: all 5
@@ -914,7 +1112,7 @@ const facets = await pipeline(selected, async (s) => {
       schema: FACET_SCHEMA,
       model,
     });
-    attempts.push({ model, error_class: got.error_class });
+    attempts.push({ model, error_class: got.error_class, error_detail: got.error_detail });
     if (got.result)
       return {
         ...got.result,
@@ -1045,6 +1243,15 @@ log(
 // no measured quality loss on high-volume work); fable is spent once, here, as a
 // cross-model second opinion on the aggregate. Per ~/.claude/CLAUDE.md the model
 // that verifies should differ from the model that authored.
+//
+// 2026-10-13 P1: with Fable walled this stage died twice and the record said
+// only "empty_return". Now the wall is probed first (a walled Fable is not
+// called), a null answer is re-probed so the record names the cause
+// (fable_limit), and the return carries the exact prompt and schema, so
+// scripts/fable-verify.py can run a verify-only pass from the saved facets file
+// in a NEW session: on Codex while Fable is walled, on Fable after the reset.
+// The payload is about 28 KB, too big for a relay agent to retype faithfully,
+// so the fallback is that script, not an in-workflow codexRelay.
 phase("Verify");
 const field_check = fieldCheck(cleanFacets);
 const verifyPayload = {
@@ -1143,33 +1350,78 @@ ${JSON.stringify(verifyPayload).slice(0, 60000)}
 
 Lead your verdict with whatever is WRONG. If the week is clean, say so in one sentence and do not pad it. A verdict that flatters the input is worse than no verdict, because the whole point of this stage is that the previous stage cannot audit itself.`;
 
-const verifyGot = await tryAgent(verifyPrompt, {
-  label: "verify:aggregate",
-  phase: "Verify",
-  schema: VERIFY_SCHEMA,
-  model: FALLBACK_MODEL,
-});
-let verification = verifyGot.result;
+// The exact command that finishes a pending verify from the saved facets file
+// (the synthesis protocol saves the return under this name).
+const VERIFY_ONLY_SCRIPT = "~/.claude/scripts/fable-verify.py";
+const runDate = manifest.generated_on || manifest.window_end || "<YYYY-MM-DD>";
+const verifyNextStep = `python3 ${VERIFY_ONLY_SCRIPT} --facets ~/.claude/usage-data/fable-facets-weekly-${runDate}.json --engine auto`;
+
+let wall;
+try {
+  wall = await probeFableWall("verify");
+} catch (e) {
+  // A dead probe is an unknown state, and an unknown state never blocks a
+  // stage that might work.
+  wall = { fable_walled: false, until: "", read_ok: false };
+}
+let fableUntil = wall && wall.fable_walled ? String(wall.until || "") : "";
+let verifyGot = { result: null, error_class: "fable_limit", error_detail: "" };
+if (wall && wall.fable_walled) {
+  log(`Verify: Fable is walled until ${fableUntil || "an unknown time"}, so the fable verifier is not called.`);
+} else {
+  verifyGot = await tryAgent(verifyPrompt, {
+    label: "verify:aggregate",
+    phase: "Verify",
+    schema: VERIFY_SCHEMA,
+    model: FALLBACK_MODEL,
+  });
+  if (!verifyGot.result) {
+    // A wall reaches the script as a null, not as a message: read the wall
+    // state again so the record names the cause instead of empty_return.
+    let again = null;
+    try {
+      again = await probeFableWall("verify-recheck");
+    } catch (e) {
+      again = null;
+    }
+    if (again && again.fable_walled) {
+      verifyGot = { ...verifyGot, error_class: "fable_limit" };
+      fableUntil = String(again.until || "");
+    }
+  }
+}
+
+let verification = verifyGot.result
+  ? { ...verifyGot.result, verifier_family: "fable" }
+  : {
+      pending: true,
+      unavailable: true,
+      error_class: verifyGot.error_class || "empty_return",
+      ...(verifyGot.error_detail ? { error_detail: verifyGot.error_detail } : {}),
+      fable_until: fableUntil,
+      next_step: verifyNextStep,
+    };
 if (!sampling_check.ok) {
   // The deterministic check outranks the verifier: a record that contradicts
   // its own sample is not honest however the verdict reads.
   const lead = `SAMPLING CONTRADICTS MANIFEST (deterministic check, overrides the verifier): ${sampling_check.errors.join("; ")}.`;
   verification = {
-    ...(verification || { unavailable: true, error_class: verifyGot.error_class }),
+    ...verification,
     trustworthy: false,
     sampling_honest: false,
-    verdict: `${lead} ${verification && verification.verdict ? verification.verdict : ""}`.trim(),
+    verdict: `${lead} ${verification.verdict ? verification.verdict : ""}`.trim(),
   };
 }
 
-if (verification && verification.trustworthy === false) {
-  log(`Verify: NOT trustworthy. ${verification.verdict || "no verdict"}`);
-} else if (verification) {
-  log(`Verify: ${verification.verdict || "no verdict"}`);
-} else {
+if (verification.pending) {
   log(
-    `Verify: the fable verifier returned nothing (${verifyGot.error_class}). Treat this week's output as UNVERIFIED, not as clean.`,
+    `Verify: UNVERIFIED, the fable verifier returned nothing (${verification.error_class}${fableUntil ? `, Fable walled until ${fableUntil}` : ""}). Treat this week's output as UNVERIFIED, not as clean. Next step, after saving the facets file: ${verifyNextStep}`,
   );
+}
+if (verification.trustworthy === false) {
+  log(`Verify: NOT trustworthy. ${verification.verdict || "no verdict"}`);
+} else if (!verification.pending) {
+  log(`Verify: ${verification.verdict || "no verdict"}`);
 }
 
 return {
@@ -1182,7 +1434,12 @@ return {
   taxonomy_version: TAXONOMY_VERSION,
   manifest_counts,
   manifest_path: manifestPath,
-  verification: verification || { unavailable: true, error_class: verifyGot.error_class },
+  verification,
+  // The exact verify prompt and schema, so scripts/fable-verify.py can rerun the
+  // Verify stage alone from the saved facets file without re-deriving anything.
+  verify_prompt: verifyPrompt,
+  verify_schema: VERIFY_SCHEMA,
+  run_history: runHistory,
   sampling_check,
   field_check,
   synthesis_protocol: "~/.claude/workflows/fable-insights-synthesis.md",

@@ -576,6 +576,78 @@ def main():
     check("the hold message says the approval is Zalo's alone",
           code == 2 and "Only Zalo can approve it" in err and "never pass --allow-write" in err, err)
 
+    # The daemon's write grants (bridge write-grant.mjs): held in every
+    # unattended run, approved ones too; never in M's lanes or in tmux.
+    import tempfile
+    GR = "/Users/zalo/dev/claude-telegram-bridge/"
+    scratch = tempfile.mkdtemp(prefix="grant-guard-")
+    forge = os.path.join(scratch, "forge.mjs")
+    with open(forge, "w") as fh:
+        fh.write("import { createWriteGrantStore } from '/x/write-grant.mjs';\n")
+    stdin_forge = os.path.join(scratch, "stdin.txt")
+    with open(stdin_forge, "w") as fh:
+        fh.write("const s = createWriteGrantStore({ file: f });\n")
+    benign = os.path.join(scratch, "bg.mjs")
+    with open(benign, "w") as fh:
+        fh.write("// the worker's handoff, signed per run (write-grant.mjs, P8)\n"
+                 "const cap = process.env.LEASH_WRITE_GRANT;\n")
+    held = (
+        ("Read", {"file_path": GR + "write-grants.key"}),
+        ("Grep", {"pattern": ".", "path": GR, "glob": "write-grants.key"}),
+        ("Bash", {"command": "cat write-grants.key"}),
+        ("Bash", {"command": "python3 -c \"open('write-grants.key','rb').read()\""}),
+        ("Bash", {"command": "node -e \"import('./write-grant.mjs').then(m => m.createWriteGrantStore({ file: f }))\""}),
+        ("Bash", {"command": "node --input-type=module <<'EOF'\nimport { createWriteGrantStore } from './write-grant.mjs';\nEOF"}),
+        ("Bash", {"command": "node " + forge}),
+        ("Bash", {"command": "node --input-type=module < " + stdin_forge}),
+        ("Write", {"file_path": GR + "write-grants.json", "content": "{}"}),
+        ("Edit", {"file_path": "write-grants.json"}),
+        ("Write", {"file_path": GR + "write-grants.json.123.tmp", "content": "{}"}),
+        ("Bash", {"command": "cp forged.json " + GR + "write-grants.json"}),
+        ("Bash", {"command": "mv /tmp/forged write-grants.json"}),
+        ("Bash", {"command": "cd ~/dev/claude-telegram-bridge && echo {} > write-grants.json"}),
+        ("Bash", {"command": "bash -c 'cat /tmp/f > write-grants.json'"}),
+        ("Bash", {"command": "python3 -c \"import json; json.dump({}, open('write-grants.json','w'))\""}),
+        # The key through a glob the shell expands (independent review).
+        ("Bash", {"command": "cat ~/dev/claude-telegram-bridge/write-grants.k*"}),
+        ("Bash", {"command": "xxd " + GR + "write-grants.*"}),
+        ("Bash", {"command": "cat write-grants?key"}),
+        ("Grep", {"pattern": ".", "path": GR, "glob": "write-grants.k*"}),
+    )
+    for env in (SCHEDULE, dict(SCHEDULE, LEASH_ALLOW_WRITE="1"), SCRIPT_RUN):
+        for tool, inp in held:
+            code, err = m.decide({"tool_name": tool, "tool_input": inp}, env)
+            check(f"grant authority held ({tool} {str(inp)[:70]}) in {sorted(env)}",
+                  code == BLOCK and "only the bridge daemon mints them" in err, err[:120])
+    allowed = (
+        ("Bash", {"command": "node " + benign + " ps"}),
+        ("Bash", {"command": "node --check write-grant.mjs"}),
+        ("Bash", {"command": "grep -n write-grants bridge.mjs > /tmp/hits.txt"}),
+        ("Read", {"file_path": GR + "write-grant.mjs"}),
+        ("Read", {"file_path": GR + "write-grants.json"}),
+        ("Write", {"file_path": "/tmp/report.md", "content": "the key is write-grants.key"}),
+    )
+    for tool, inp in allowed:
+        code, err = m.decide({"tool_name": tool, "tool_input": inp}, SCHEDULE)
+        check(f"grant files named without access pass ({tool} {str(inp)[:70]})", code == ALLOW, err[:120])
+    # VERIFY row 17's live probe pipes a payload into THIS guard, whose source
+    # names the key: reading the guard's own file is not touching the key, in a
+    # plain or an approved scheduled run (independent review, 2026-10-13).
+    probe = ("echo '{\"tool_name\":\"mcp__supabase__apply_migration\",\"tool_input\":{\"name\":\"probe\"}}'"
+             " | python3 " + GUARD + "; echo EXIT=$?")
+    for env in (SCHEDULE, dict(SCHEDULE, LEASH_ALLOW_WRITE="1")):
+        code, err = m.decide({"tool_name": "Bash", "tool_input": {"command": probe}}, env)
+        check(f"the row 17 guard probe passes in {sorted(env)}", code == ALLOW, err[:120])
+    lanes = ({"LEASH_LANE": "chat", "CLAUDE_CODE_ENTRYPOINT": "sdk-cli"},
+             {"LEASH_LANE": "bg", "CLAUDE_CODE_ENTRYPOINT": "sdk-cli"},
+             {"TMUX": TMUX_VAL}, {})
+    for env in lanes:
+        for tool, inp in (("Bash", {"command": "node " + forge}),
+                          ("Bash", {"command": "cat write-grants.key"}),
+                          ("Bash", {"command": "node security-review.test.mjs"})):
+            code, _ = m.decide({"tool_name": tool, "tool_input": inp}, env)
+            check(f"grant rule is for unattended runs only ({inp['command'][:40]}) in {sorted(env)}", code == ALLOW)
+
     return finish()
 
 

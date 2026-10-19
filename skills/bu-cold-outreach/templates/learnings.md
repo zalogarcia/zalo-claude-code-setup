@@ -104,8 +104,9 @@ Judgment rules:
    praise, 2 reachability failure.
 7. **On LinkedIn the scoreboard has two tables, not one**, per the two gate rule in
    `SKILL.md`. An acceptance table (denominator: CONNECT rows aged 14 days or more) and a
-   reply table (denominator: one messages actually sent after an accept, plus open profile
-   messages and InMails). The kill rule in rule 5
+   reply table (denominator: one messages actually sent after an accept, plus the historical
+   open profile messages and InMails of 2026-09-12 to 2026-10-03; both lanes were retired on
+   2026-10-04, Zalo). The kill rule in rule 5
    applies to each gate separately, against its own denominator. A variant with 20
    invitations still pending has NOT reached 20 sends for kill rule purposes, and a zero on
    the acceptance gate is never reported as a copy failure while the reply gate has no

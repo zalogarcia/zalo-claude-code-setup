@@ -38,7 +38,8 @@ many threads are sitting unanswered and for how long.)
 
 ## What ran today
 
-- Cold first touches sent, per channel against that channel's own number: LinkedIn [n] of [n], Facebook [n] of [n], Instagram [inactive or n of n]. Total [n], which is the sum
+- First actions sent, per channel against that channel's own number (since 2026-10-04, Zalo, a request comes first and a message only goes into an accepted thread): LinkedIn invitations with no note [n] of [n], Facebook friend requests with no note [n] of [n], Instagram [inactive or n of n]
+- Messages into accepted threads: LinkedIn [n] of [n] owed, Facebook [n] of [n] owed, against the Facebook message ceiling of [n]. Cold first touches total [n], which is the sum of the LinkedIn invitations, the Facebook messages and any Instagram messages (a LinkedIn message after an accept takes no second slot)
 - One message per prospect: [n] prospects messaged today, [n] typed messages (the two numbers are equal, or something went wrong and is reported under "Anything that stopped")
 - Test arms: [n] `D-fb-J1` of 20, [n] `D-fb-J2` of 20 (one message rows only; the three bubble rows of 09-13 to 09-22 are their own cohort), and the control counts beside them
 - Went `COLD` today: [n] (one message, no reply by day 7). Nothing was sent to them
@@ -78,8 +79,8 @@ below a break is starved of traffic and its percentage is noise]
 
 ## On deck tomorrow
 
-- [n] cold on LinkedIn at its ceiling of [n] and [n] on Facebook at its ceiling of [n], tier [A] first, [metro]
-- [n] owed their one message: accepted note-less connections [names], accepted friend requests [names]
+- [n] LinkedIn invitations with no note at its ceiling of [n] and [n] Facebook friend requests with no note at their number of [n] (the only first actions since 2026-10-04, Zalo; no open profile message, no InMail, no cold message request), tier [A] first, [metro]
+- [n] owed their one message: accepted note-less connections [names], accepted friend requests [names] (each accept recorded in the pipeline notes as `connection_request: accepted` or `friend_request: accepted`, which the lint reads)
 - [anything Zalo needs to do: a mystery call, a batch approval, an exhausted seed list]
 
 ## Anything that stopped

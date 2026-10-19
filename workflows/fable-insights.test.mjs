@@ -19,6 +19,12 @@
 //   - a dead agent is retried once on the other model tier
 //   - stub batches run BEFORE the analysis wave and get a rescue pass
 //   - coverage is reported against stated denominators
+// and (2026-10-13 P1) the Verify stage's Fable wall handling:
+//   - a walled Fable is probed first and not called; a null answer is re-probed
+//   - the pending block names the cause (fable_limit) and the verify-only command
+//   - the return carries the exact verify prompt and schema
+//   - limit messages classify as fable_limit / usage_limit with the raw prefix kept
+//   - the run history (missing weeks, window gap) is said in a log line
 
 import fs from "node:fs";
 import path from "node:path";
@@ -906,6 +912,230 @@ console.log("fable-insights.js");
     "stub batches read their slice from the manifest file, not from the workflow's output",
     prompts.some((p) => p.opts.label.startsWith("stubs:") && p.prompt.includes("stub_targets'][0:2]")),
     prompts.filter((p) => p.opts.label.startsWith("stubs:")).map((p) => p.prompt.slice(0, 200)).join(" | "),
+  );
+}
+
+// 18. 2026-10-13 P1: the Verify stage hit the Fable wall twice and the record
+//     said "empty_return". A wall reaches the script as a NULL, so the stage
+//     probes the wall state itself, and a pending block says how to finish.
+const VERDICT = { trustworthy: true, saturated_fields: [], invented_slugs: [], sampling_honest: true, verdict: "clean week" };
+const WALLED = { fable_walled: true, until: "2026-10-15T14:00:01.000Z", read_ok: true };
+const OPEN = { fable_walled: false, until: "", read_ok: true };
+const NEXT_STEP =
+  "python3 ~/.claude/scripts/fable-verify.py --facets ~/.claude/usage-data/fable-facets-weekly-2026-09-19.json --engine auto";
+// Scripted outcomes by label; an Error value is thrown, anything else returned.
+const scripted = (byLabel, manifestOver = {}) => async (prompt, opts) => {
+  if (opts.label.startsWith("manifest")) return manifestOf([session("aaaaaaaa-1")], manifestOver);
+  if (opts.label.startsWith("analyze:")) return { ...FACET };
+  if (Object.prototype.hasOwnProperty.call(byLabel, opts.label)) {
+    const v = byLabel[opts.label];
+    if (v instanceof Error) throw v;
+    return v;
+  }
+  return null;
+};
+{
+  const { promise, prompts, logs } = runWorkflow({ agentFn: scripted({ "fable-wall:verify": WALLED, "verify:aggregate": VERDICT }), args: { days: 7 } });
+  const out = await promise;
+  const labels = prompts.map((p) => p.opts.label);
+  check("a walled probe skips the fable verifier call", !labels.includes("verify:aggregate"), labels.join(","));
+  check("the wall probe runs on opus, never on fable", prompts.some((p) => p.opts.label === "fable-wall:verify" && p.opts.model === "opus"));
+  check(
+    "a walled probe returns a pending verification filed as fable_limit",
+    out.verification.pending === true && out.verification.unavailable === true && out.verification.error_class === "fable_limit",
+    JSON.stringify(out.verification),
+  );
+  check("the pending block carries the reset time", out.verification.fable_until === "2026-10-15T14:00:01.000Z", out.verification.fable_until);
+  check("the pending block carries the exact verify-only command", out.verification.next_step === NEXT_STEP, out.verification.next_step);
+  check(
+    "the UNVERIFIED log line names the cause and the next step",
+    logs.some((l) => l.startsWith("Verify: UNVERIFIED") && l.includes("fable_limit") && l.includes("2026-10-15T14:00:01.000Z") && l.includes(NEXT_STEP)),
+    logs.filter((l) => l.startsWith("Verify")).join(" | "),
+  );
+  check("a pending verify is never logged as a clean verdict", !logs.some((l) => l.startsWith("Verify: clean")));
+}
+{
+  // fable answers null, the re-probe finds the wall: the cause is named
+  const { promise, prompts } = runWorkflow({
+    agentFn: scripted({ "fable-wall:verify": OPEN, "verify:aggregate": null, "fable-wall:verify-recheck": WALLED }),
+    args: { days: 7 },
+  });
+  const out = await promise;
+  check("a null fable answer is re-probed", prompts.some((p) => p.opts.label === "fable-wall:verify-recheck"));
+  check(
+    "a null fable answer with a walled re-probe is fable_limit, not empty_return",
+    out.verification.pending === true && out.verification.error_class === "fable_limit" && out.verification.fable_until === WALLED.until && out.verification.next_step === NEXT_STEP,
+    JSON.stringify(out.verification),
+  );
+}
+{
+  // fable answers null, no wall on the re-probe: empty_return, still pending
+  const out = await runWorkflow({
+    agentFn: scripted({ "fable-wall:verify": OPEN, "verify:aggregate": null, "fable-wall:verify-recheck": OPEN }),
+    args: { days: 7 },
+  }).promise;
+  check(
+    "a null fable answer without a wall is empty_return, pending, with the next step",
+    out.verification.pending === true && out.verification.error_class === "empty_return" && out.verification.fable_until === "" && out.verification.next_step === NEXT_STEP,
+    JSON.stringify(out.verification),
+  );
+}
+{
+  // a thrown limit message keeps its class and its raw prefix
+  const msg = "You've reached your Fable limit. Switch to another model, or manage usage credits at https://claude.ai/settings/usage";
+  const out = await runWorkflow({
+    agentFn: scripted({ "fable-wall:verify": OPEN, "verify:aggregate": new Error(msg), "fable-wall:verify-recheck": OPEN }),
+    args: { days: 7 },
+  }).promise;
+  check(
+    "a thrown Fable-limit message is filed as fable_limit with the raw prefix beside it",
+    out.verification.error_class === "fable_limit" && out.verification.error_detail === msg.slice(0, 80),
+    JSON.stringify(out.verification),
+  );
+}
+{
+  // fable answers: the verdict is used and says which family gave it
+  const { promise, prompts } = runWorkflow({ agentFn: scripted({ "fable-wall:verify": OPEN, "verify:aggregate": VERDICT }), args: { days: 7 } });
+  const out = await promise;
+  const sent = prompts.find((p) => p.opts.label === "verify:aggregate");
+  check("a fable answer carries verifier_family fable", out.verification.verifier_family === "fable" && out.verification.verdict === "clean week", JSON.stringify(out.verification));
+  check("a fable answer is not pending", !out.verification.pending && !out.verification.unavailable);
+  check("no re-probe runs when fable answered", !prompts.some((p) => p.opts.label === "fable-wall:verify-recheck"));
+  check("the return carries the exact verify prompt that was sent", typeof out.verify_prompt === "string" && sent && out.verify_prompt === sent.prompt);
+  check(
+    "the return carries the verify schema",
+    out.verify_schema && sent && out.verify_schema === sent.opts.schema &&
+      ["trustworthy", "saturated_fields", "invented_slugs", "sampling_honest", "verdict"].every((k) => out.verify_schema.required.includes(k)),
+    JSON.stringify(out.verify_schema && out.verify_schema.required),
+  );
+}
+{
+  // a walled week still returns the prompt and schema, so the script can run
+  const out = await runWorkflow({ agentFn: scripted({ "fable-wall:verify": WALLED }), args: { days: 7 } }).promise;
+  check(
+    "a pending verify still returns verify_prompt and verify_schema",
+    typeof out.verify_prompt === "string" && out.verify_prompt.includes("## The data") && out.verify_schema && Array.isArray(out.verify_schema.required),
+  );
+}
+{
+  // a dead probe (null) is an unknown state and does not block the verifier
+  const { promise, prompts } = runWorkflow({ agentFn: scripted({ "verify:aggregate": VERDICT }), args: { days: 7 } });
+  const out = await promise;
+  check("a dead probe agent counts as not walled", prompts.some((p) => p.opts.label === "verify:aggregate") && out.verification.verifier_family === "fable", JSON.stringify(out.verification));
+}
+{
+  // a probe that throws is treated the same way
+  const out = await runWorkflow({
+    agentFn: scripted({ "fable-wall:verify": new Error("socket hang up"), "verify:aggregate": VERDICT }),
+    args: { days: 7 },
+  }).promise;
+  check("a probe that throws counts as not walled", out.verification.verifier_family === "fable" && !out.verification.pending, JSON.stringify(out.verification));
+}
+{
+  // the deterministic sampling check still overrides a walled, pending verify
+  const sampling = { method: "census", population: 3, selected: 1, coverage_pct: 100, seed: "s", strata: [], bias_statement: "Census." };
+  const out = await runWorkflow({
+    agentFn: scripted({ "fable-wall:verify": WALLED }, { substantive_count: 3, sampling }),
+    args: { days: 7 },
+  }).promise;
+  check(
+    "a sampling contradiction overrides a pending verify and keeps it pending",
+    out.verification.pending === true && out.verification.trustworthy === false && out.verification.sampling_honest === false &&
+      String(out.verification.verdict).startsWith("SAMPLING CONTRADICTS MANIFEST") && out.verification.error_class === "fable_limit",
+    JSON.stringify(out.verification),
+  );
+}
+
+// 19. 2026-10-13 P1: classifyError names limit walls. Pulled out of the source
+//     so the exact function the workflow runs is the one tested.
+{
+  const m = SRC.match(/function classifyError\(err\) \{[\s\S]*?\n\}\n/);
+  const classifyError = m ? new Function(`${m[0]}\nreturn classifyError;`)() : () => "missing";
+  const cases = [
+    ["You've reached your Fable limit. Switch to another model, or manage usage credits", "fable_limit"],
+    ["You've hit your session limit · resets 2pm (America/New_York)", "usage_limit"],
+    ["You're out of usage credits", "usage_limit"],
+    ["Claude AI usage limit reached for this session", "usage_limit"],
+    ["rate_limit_error: too many requests", "usage_limit"],
+    ["429 Too Many Requests", "usage_limit"],
+    ["model claude-fable-5 is inaccessible", "model_inaccessible"],
+    ["529 overloaded_error", "overloaded"],
+    ["the request timed out", "timeout"],
+    ["", "empty_return"],
+  ];
+  for (const [msg, want] of cases) {
+    const got = classifyError(msg ? new Error(msg) : msg);
+    check(`classifyError("${msg.slice(0, 40)}") is ${want}`, got === want, got);
+  }
+  check("an unknown message keeps its text in the class", classifyError(new Error("Something Odd")).startsWith("unknown:something odd"));
+}
+{
+  // the raw prefix travels with the class on an analyzer's attempt record
+  const msg = "You've hit your session limit · resets 2pm (America/New_York) and this tail is longer than eighty characters";
+  const agentFn = async (prompt, opts) => {
+    if (opts.label.startsWith("manifest")) return manifestOf([session("aaaaaaaa-1")]);
+    if (opts.label.startsWith("analyze:") || opts.label.startsWith("retry:")) throw new Error(msg);
+    return null;
+  };
+  const out = await runWorkflow({ agentFn, args: { days: 7 } }).promise;
+  const dead = out.facets.find((f) => f.failed);
+  check(
+    "an analyzer's attempts carry the class and the first 80 characters of the message",
+    dead && dead.attempts.every((a) => a.error_class === "usage_limit" && a.error_detail === msg.slice(0, 80)),
+    JSON.stringify(dead && dead.attempts),
+  );
+}
+
+// 20. 2026-10-13 P1: the 10-04 run wrote a manifest and nothing else, and no
+//     later run said so. The manifest script reports the history; the
+//     workflow says it in a log line and returns it.
+{
+  const history = {
+    previous_runs: [
+      { date: "2026-09-27", manifest: true, facets: true, report: true },
+      { date: "2026-10-04", manifest: true, facets: false, report: false },
+    ],
+    missing_runs: ["2026-10-04"],
+    gap_days: 2,
+    previous_window_end: "2026-10-04",
+  };
+  const { promise, logs } = runWorkflow({
+    agentFn: scripted({}, { ...history, window_start: "2026-10-06", window_end: "2026-10-13", generated_on: "2026-10-13" }),
+    args: { days: 7 },
+  });
+  const out = await promise;
+  const line = logs.find((l) => l.startsWith("RUN HISTORY:")) || "";
+  check("a missing week is named in a RUN HISTORY log line", line.includes("MISSING WEEK(S) 2026-10-04"), logs.filter((l) => l.startsWith("RUN HISTORY")).join(" | "));
+  check("the window gap is named with its dates", line.includes("WINDOW GAP of 2 day(s)") && line.includes("(2026-10-04)") && line.includes("(2026-10-06)"), line);
+  check(
+    "run_history is in the return",
+    out.run_history && out.run_history.reported === true && out.run_history.missing_runs[0] === "2026-10-04" && out.run_history.gap_days === 2 && out.run_history.previous_runs.length === 2,
+    JSON.stringify(out.run_history),
+  );
+  check("the next step names this run's facets file", out.verification.next_step && out.verification.next_step.includes("fable-facets-weekly-2026-10-13.json"), out.verification.next_step);
+}
+{
+  const { promise, logs } = runWorkflow({
+    agentFn: scripted({}, { previous_runs: [{ date: "2026-09-12", manifest: true, facets: true, report: true }], missing_runs: [], gap_days: 0, previous_window_end: "2026-09-12" }),
+    args: { days: 7 },
+  });
+  const out = await promise;
+  check("a clean history says no missing week", logs.some((l) => l === "RUN HISTORY: 1 previous run(s), no missing week, no window gap."), logs.filter((l) => l.startsWith("RUN HISTORY")).join(" | "));
+  check("a clean history returns empty missing_runs and gap 0", out.run_history.missing_runs.length === 0 && out.run_history.gap_days === 0);
+}
+{
+  const { promise, logs } = runWorkflow({ agentFn: scripted({}), args: { days: 7 } });
+  const out = await promise;
+  check("a relay without previous_runs is said out loud, not read as clean", logs.some((l) => l.startsWith("RUN HISTORY NOT REPORTED")), logs.filter((l) => l.startsWith("RUN HISTORY")).join(" | "));
+  check("an unreported history is marked unreported in the return", out.run_history.reported === false);
+}
+{
+  const { promise, prompts } = runWorkflow({ agentFn: scripted({}), args: { days: 7 } });
+  await promise;
+  const m = prompts.find((p) => p.opts.label === "manifest");
+  check(
+    "the manifest schema lets the relay carry the run history",
+    ["previous_runs", "missing_runs", "gap_days", "previous_window_end"].every((k) => m.opts.schema.properties[k]),
   );
 }
 

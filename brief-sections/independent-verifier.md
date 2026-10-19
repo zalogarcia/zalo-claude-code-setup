@@ -94,8 +94,20 @@ Pick the verifier by surface:
 - Code behaviour, data correctness, wiring, migrations, API responses go to `qa-agent`.
   Its markers are `## VERIFICATION PASSED` / `## ISSUES FOUND` / `## BLOCKED`.
 - Both surfaces in one delivery: dispatch both, paste both blocks.
+- A verifier has no Supabase MCP. Its read routes: for Delta Agents, the read only session pooler from the repo `.env`; for Operator Base, none, so you run that check yourself through the MCP and say so in the block (`supabase-token-guard` blocks the Supabase CLI token and a hand made Management API call).
+- The Playwright MCP browser profile is shared and kept between sessions. A signed in check runs in a browser context of its own (a Playwright script with a fresh `browser.newContext()`) and leaves no session in that profile; before a production origin is opened there, check that the profile is signed out for it, because a page load alone writes as that user (`~/.claude/scripts/pw-profile-auth-check.js.txt` checks and clears without loading the origin; never clean up with a sign out).
 
-Dispatch them by name and nothing else. Their model pins live in their own frontmatter
+When Fable is walled, the primary verifier of Opus-authored work is a cross-family
+Codex review: use the codex skill's `codex-run.sh review` on the diff, or ask mode with
+the acceptance criteria. An Opus qa-agent may run second, never alone. If Codex cannot
+run, record verification as pending; do not replace it with an Opus-only verdict.
+Put `Verifier family: codex` (or the family actually used) on the first line of the
+report. The Agent/Task hook holds a Fable-pinned dispatch without a model override
+when the bridge wall snapshot or a Fable limit tool result within five hours says
+Fable is walled. Explicit model choices still pass the hook; they do not waive this
+independence requirement.
+
+Without a wall, dispatch them by name and nothing else. Their model pins live in their own frontmatter
 (`~/.claude/CLAUDE.md` model policy); re-pinning a model in the prompt overrides the split
 that makes the verifier a different model from the author. Their return contract,
 including what each marker means, is `~/.claude/rules/agent-contracts.md`. Read it before
@@ -174,6 +186,7 @@ later, which is the 1.32 defects per session this section exists to stop.
 
 ## INDEPENDENT VERIFIER
 
+Verifier family: none
 Verifier agent: none
 Criteria handed over: none
 Proof source: none
@@ -193,7 +206,8 @@ Could not verify because: n/a
 Every one of these is a line in the block above. Read your own report and confirm each:
 
 - [ ] `## INDEPENDENT VERIFIER` heading is present in the report.
-- [ ] `Verifier agent:` names `qa-agent` or `live-test`, not `none`, unless the
+- [ ] The first report line records `Verifier family:` and agrees with the verifier used.
+- [ ] `Verifier agent:` names `qa-agent`, `live-test` or `Codex`, not `none`, unless the
       `Could not verify because:` slot says why.
 - [ ] `Criteria handed over:` lists the criterion numbers you pasted verbatim.
 - [ ] `Proof source:` is `.claude/VERIFY.md: <signal name>` when VERIFY.md named one, or

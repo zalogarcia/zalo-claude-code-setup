@@ -98,6 +98,14 @@ SKILL_DENYLIST = {"codex"}
 # hooks.json (and the hook trust bound to its hash) does not change for them.
 CLAUDE_ONLY_MCP = {"codex-cu"}
 
+# Hook scripts that stay Claude-only, by file name. A new guard that is
+# projected adds an entry to hooks.json, and Codex then stops at its hooks
+# review panel on the next start until Zalo trusts it (peer-ask exit 5), which
+# stalls the unattended codex-bare runs. Register a new guard here first and
+# port it later, on a day he can re-trust once.
+CLAUDE_ONLY_HOOKS = {"case-collision-guard.py", "pr-assets-guard.py", "supabase-token-guard.py",
+                     "agent-model-guard.py", "heavy-gate-guard.py", "relay-claim-guard.py"}
+
 WATCHED_EXACT = {
     os.path.realpath(CLAUDE_MD): ["agents-md"],
     os.path.realpath(DEV_MD): ["agents-md"],
@@ -508,6 +516,11 @@ def claude_only_tool(matcher_part):
     return any(matcher_part.startswith("mcp__%s__" % n) for n in CLAUDE_ONLY_MCP)
 
 
+def claude_only_hook(command):
+    """True for a hook command that runs one of the CLAUDE_ONLY_HOOKS scripts."""
+    return any(os.path.basename(word) in CLAUDE_ONLY_HOOKS for word in command.split())
+
+
 def gen_hooks(s):
     try:
         settings = json.loads(read(SETTINGS, "{}"))
@@ -527,6 +540,8 @@ def gen_hooks(s):
             if h.get("type") != "command" or not h.get("command"):
                 continue
             cmd = h["command"]
+            if claude_only_hook(cmd):
+                continue
             if transform:
                 cmd = transform(cmd)
             item = {"type": "command", "command": cmd}
@@ -544,9 +559,9 @@ def gen_hooks(s):
             patchy = [t for t in tools if t in PATCH_TOOLS]
             agenty = [t for t in tools if t in AGENT_TOOLS]
 
-            if keep:
+            if keep and hook_entries(entry["hooks"]):
                 add(event, {"matcher": "|".join(keep), "hooks": hook_entries(entry["hooks"])})
-            if patchy:
+            if patchy and hook_entries(entry["hooks"]):
                 add(event, {"matcher": "apply_patch",
                             "hooks": hook_entries(entry["hooks"], wrap_in_shim)})
             if agenty and not keep and not patchy:
@@ -569,13 +584,17 @@ def gen_hooks(s):
 
     for event in ("PreCompact", "UserPromptSubmit"):
         for entry in src.get(event) or []:
-            add(event, {"hooks": hook_entries(entry["hooks"])})
+            hooks = hook_entries(entry["hooks"])
+            if hooks:
+                add(event, {"hooks": hooks})
 
     # Stop reads the last assistant turn out of the transcript, and a Codex
     # rollout is not a Claude transcript, so it goes through the shim's
     # translation path.
     for entry in src.get("Stop") or []:
-        add("Stop", {"hooks": hook_entries(entry["hooks"], wrap_in_shim)})
+        hooks = hook_entries(entry["hooks"], wrap_in_shim)
+        if hooks:
+            add("Stop", {"hooks": hooks})
 
     content = json.dumps({"hooks": out}, indent=2) + "\n"
     changed = s.write(HOOKS_OUT, content)

@@ -318,8 +318,17 @@ WAS that prospect's one message.** Those rows are `COLD`: an accept on one of th
 nothing, and only a reply moves it (to `REPLIED`, Zalo's thread). The lint reads the note
 out of the `CONNECT` row in `sent-log.csv` and refuses a message to any of them.
 
-**Open profile messages and InMails** (`<tier>-li-O1`, `<tier>-li-I1`) need no request: the
-one message goes straight out, in the control shape, up to 420 characters.
+**Open profile messages and InMails** (`<tier>-li-O1`, `<tier>-li-I1`) needed no request
+and went straight out in the control shape from 2026-09-12 to 2026-10-03. Both lanes were
+retired as cold first touches on 2026-10-04 (Zalo: "lets send connection request without a
+note first"): every LinkedIn prospect gets a connection request with no note, and the one
+message goes after the accept. The lint refuses both ids from that day.
+
+**On Facebook the one message also goes into an accepted thread (Zalo, 2026-10-04: "Lets
+add the send friend request first rule then").** The first action is a friend request with
+no note, every tier, and the control message or the J arm's message goes into the thread
+after the accept. A cold message request to a non friend is retired. The copy laws below do
+not change: it is the same one message, sent later.
 
 **Retired 2026-09-22, never send:** the fixed acceptance follow ups ("Thanks for
 connecting, [First]. The demo on [Company]'s site is ready when you are...") and the N1 arm
@@ -365,7 +374,8 @@ layers, in this order, every session:
    `python3 ~/.claude/skills/bu-cold-outreach/scripts/note-lint.py <that file>`. It is
    deterministic: contractions, banned phrases, links, unfilled tokens, length, dashes,
    sentence count, and opener diversity across the batch, plus the laws of the note's own
-   variant family. The control (`P1`, `P2`, and the LinkedIn lanes `O1`, `I1`) must carry
+   variant family. The control (`P1`, `P2`, and the LinkedIn lanes `O1`, `I1`, retired
+   2026-10-04 and refused from that day) must carry
    the bridge, the dare and its fixed "what we do" line. `J1` and `J2` must be an approved
    joke, setup then punchline, followed by the fixed ask, in one line, with no digit
    anywhere. **And the one message rule (2026-09-22)**: it walks up from `notes.json` to
@@ -376,7 +386,11 @@ layers, in this order, every session:
    `CONNECT` that carried a note included) or whose pipeline row is `SENT`, `COLD`, has
    touches, replied or is `DEAD`. `ALL PASS` is required, and it only prints when the
    history was checked; a FAIL is a rewrite or a dropped row, never a send, and `COPY PASS`
-   from `--no-history` clears nothing. Paste the lint output into the batch session header.
+   from `--no-history` clears nothing. **And the request first rule (Zalo, 2026-10-04)**: it
+   refuses a Facebook message whose prospect has no `FRIEND` row plus `friend_request:
+   accepted` in the pipeline notes (or `friend_request: already_friends`), and a LinkedIn
+   message whose prospect has no note-less `CONNECT` row plus `connection_request:
+   accepted`. Paste the lint output into the batch session header.
    The lint was built from the three returned rounds of 2026-09-09 and fails every one of
    them, and from Zalo's 2026-09-22 screenshot and fails every message in it after the
    first.
@@ -428,7 +442,7 @@ carry the one message instead, because a request with no note was not a message.
 ## Test arm J, the trade joke opener (Facebook only, tier D only, added 2026-09-12)
 
 The only cold DM tactic in the researched material with a measured LOCAL SERVICE BUSINESS
-result behind it. Dylan Gigliotti's client Jacob Michaels runs an agency selling "your
+result behind it. Dylan Gigliotti's client (name withheld) runs an agency selling "your
 roofers, your deck builders" (`lfKrZFodLx4` [00:37]). His previous opener was the market
 standard greeting plus a light personalization, and it burned out. Replacing it with a joke
 is the change he credits: "We're opening with dad jokes. And it's working selling service
@@ -580,13 +594,98 @@ demo number is the agent's job to book. A person who comments has replied: that 
 Zalo, like every other reply, and Astra records it and stops. Astra does not DM a commenter
 and does not reply under the post.
 
+## Offer owners on LinkedIn, tier O (PREPARED 2026-10-16; NOT USED: connections only)
+
+**NOT USED from the switch (2026-10-22).** Zalo, 2026-10-16 about 6:00 PM ET, after seeing the
+three drafts below: "For the outreach you only need to do the connections, I will chat with
+them." Astra sends offer owners a connection request with no note and nothing else, the lint
+refuses every LinkedIn message, and Zalo writes every DM himself. The section stays as the
+record of what was drafted.
+
+Zalo, 2026-10-16: "So for the ICP on LinkedIn, I want to target offer owners", then "I mean who
+sell offers". Coaches, consultants, course and program creators who sell through sales calls
+or DMs (SKILL.md, the offer owner section). **Nothing here is sent until Zalo approves a draft
+below and the `linkedin_icp: offer` line is in `config.md`**; the lint refuses every entry to
+an offer row until then.
+
+Every law in this file holds unchanged: ONE message, only after the accepted connection
+request (which carries no note), the four beats in one bubble, no link, no price, no meeting
+ask, the dare, contractions, no dashes, 420 characters on LinkedIn, the offer law (the outcome,
+never the category), facts you can see, never research effort.
+
+**The four beats, for an offer owner.**
+
+1. **How you found them**: their own post, the evidence `li_active` already holds. On LinkedIn,
+   after an accept, a line about what they posted is the most natural first sentence there is.
+2. **Why them**, with the bridge: the specific thing about how THEY sell (the post, the booking
+   link, the offer in their own headline), then the bridge to who answers the people it pulls
+   in. The bridge names the person on the other end ("that's usually the founder answering every
+   new lead"), never a number about their results.
+3. **What we do**, in their words: the AI setter answers new leads by text or phone, day or
+   night, and books the SALES call. Zalo's fixed P1 and P2 heads, unchanged:
+   "I trained a demo AI setter on your website" and "I built a quick demo off your website".
+   The tail sells the booked call. Never "the job", trucks, techs or dispatch (the lint fails
+   them on a tier O note), never "replace your setter" (the position law: we answer when they
+   cannot, we do not replace a person).
+4. **The dare**: "Want to try and break it?"
+
+**The structure comes from the LinkedIn DM guide** (`~/Documents/Claude Artifacts/2026-10-16-linkedin-dm-guide/guide.md`,
+29 booked call threads from Ty Frankel's vault and 38 of his videos), held inside this file's
+laws: no note on the request (the guide agrees), "Hey" and the first name, a calm compliment on
+their idea or their post instead of "saw your post" or "thanks for connecting", one easy
+question about how they sell when the variant uses one ("do you run the sales calls yourself, or
+do you have a setter", the guide's solo or team question for an offer owner), never the word
+"free", no exclamation mark, no emoji. Where the guide and the laws differ (several short
+bubbles, no offer until they reply, a call ask, follow ups), the laws win and the difference is
+Zalo's decision, listed in the guide's last section.
+
+**The three opener types** (`opener_type` in `sent-log.csv`, so the scoreboard reads them):
+
+- `post`: a calm compliment on their newest own post, quoting their words, opened on the send
+  pass. The bridge names who answers the leads it pulls in.
+- `booking link`: their niche in a few words, and where their LinkedIn page sends people (a
+  discovery call, a strategy call, an application), read off the company page's call to action.
+- `setter question`: a compliment on their concept, then the guide's question as the bridge:
+  do they run the sales calls themselves, or do they have a setter.
+
+Variant ids are `O-li-P1` and `O-li-P2`, alternated like every tier. Do not write a P3 by hand.
+
+**The three drafts for Zalo (2026-10-16).** Written from real pilot rows; names, businesses and quotes here are made up,
+295 to 372 characters. All three pass the lint copy checks (COPY PASS), are refused by the live
+working folder while the ICP is off (as they must be), and pass the full gate (ALL PASS) in a
+scratch folder that models the switch line and an accepted connection.
+
+Draft A, `O-li-P1`, opener `post` (a mastermind founder whose post said "a lot of founders sell
+freedom, then work every weekend"):
+
+> Hey Zelda, "a lot of founders sell freedom, then work every weekend" is a sharp way to put it. That's usually the founder answering every new lead too. I trained a demo AI setter on your website that answers new leads by text or phone, day or night, and books the call. Want to try and break it?
+
+Draft B, `O-li-P2`, opener `booking link` (a career coach whose post is about leaders hiding
+their value, and whose company page's button opens a discovery call on Calendly):
+
+> Hey Hetty, helping executives stop hiding their value is a smart niche, and your company page on LinkedIn sends people straight to a discovery call. So anyone with a question before they book is waiting on you to write back. I built a quick demo off your website: it picks up when you can't, day or night, answers the question and books the call. Want to try and break it?
+
+Draft C, `O-li-P1`, opener `setter question` (a mastermind owner whose About text says the group skips small-talk
+networking; the guide's one bubble version):
+
+> Hey Juno, dig the Lamplight concept, a mastermind that doesn't do business card networking. Do you run the sales calls yourself, or do you have a setter? I trained a demo AI setter on your website that answers new leads by text or phone, day or night, and books the call. Want to try and break it?
+
+Once Zalo approves one or more, they move to `gold-notes.md` under an "Offer owners" heading
+and this paragraph records his words and the date.
+
 ## The tier templates
 
 **Each template below is ONE message.** The blank lines are paragraph breaks inside that one
 message (Shift+Return on Facebook), never separate sends, and the closing diagnostic
 question is dropped in favour of the dare per the note under the P1 and P2 lines. On
-LinkedIn the template is the one message after an accept, or an open profile message or
-InMail, never a connection note.
+LinkedIn the template is the one message after an accept, never a connection note (the open
+profile message and InMail lanes were retired 2026-10-04), and on Facebook it is the one
+message into the accepted friend thread (Zalo, 2026-10-04).
+
+**The tier templates below are the home service ICP. On LinkedIn they are RETIRED 2026-10-16
+for new prospects from the day the `linkedin_icp: offer` line is in `config.md`; they still
+serve an accepted home service thread Zalo decides to finish, and Facebook until Zalo names a
+Facebook ICP.**
 
 ## Tier A, the job post (strongest willingness signal that exists)
 
@@ -731,7 +830,7 @@ The demo is built AFTER the reply, never before. That is what keeps the one mess
 ## Demo delivery notes
 
 - Operator Base, Toolkit, 1-Click Demo Generator. Email field BLANK so nothing auto sends
-  from `demo@aidemo.app` and the link arrives from Zalo in the existing thread.
+  from the Operator Base sender address and the link arrives from Zalo in the existing thread.
 - Website is mandatory in practice even though the form does not require it. No site, no
   standard demo: use Free Form mode built from real details instead.
 - Copy the link from the Copy button on the Demo Ready screen, never the hub level Share

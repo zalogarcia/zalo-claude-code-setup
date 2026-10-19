@@ -1,6 +1,6 @@
 # fable-insights — Synthesis Protocol
 
-The workflow returns `{facets, stubs, failed, coverage, partial_run, sampling, sampling_check, field_check, taxonomy_version, manifest_counts, manifest_path, verification}`; synthesis happens in the ORCHESTRATOR (workflow scripts have no filesystem access). Follow this protocol every run: it encodes what worked in the 2026-07-19 run plus the mechanization bias adopted from the setup design review.
+The workflow returns `{facets, stubs, failed, coverage, partial_run, sampling, sampling_check, field_check, taxonomy_version, manifest_counts, manifest_path, verification, verify_prompt, verify_schema, run_history}`; synthesis happens in the ORCHESTRATOR (workflow scripts have no filesystem access). Follow this protocol every run: it encodes what worked in the 2026-07-19 run plus the mechanization bias adopted from the setup design review.
 
 ## Artifacts (write all three to `~/.claude/usage-data/`)
 
@@ -9,6 +9,16 @@ The workflow returns `{facets, stubs, failed, coverage, partial_run, sampling, s
 3. `PROPOSED_CHANGES-<YYYY-MM-DD>.md` — the action output (rules below).
 
 Delegate the synthesis to ONE fresh-context agent (the facets are ~50K tokens; don't pull them into the main thread). Give it the pre-computed aggregates you extracted with python and require it to recount and flag any disagreement.
+
+## Before the report: finish the Verify stage, then state the run history (added 2026-10-13)
+
+The 2026-10-13 run hit the Fable wall at Verify and published its report UNVERIFIED, and nothing finished the check later. The 2026-10-04 run died after writing its manifest, and no later run said that week was missing.
+
+1. **A pending verify is finished before the report is written.** When `verification.pending` is true, first save the facets file verbatim (artifact 1). Then run `verification.next_step` exactly as returned, in the foreground (`python3 ~/.claude/scripts/fable-verify.py --facets ~/.claude/usage-data/fable-facets-weekly-<date>.json --engine auto`). It runs the Verify stage alone from that file, on Codex while Fable is walled and on Fable otherwise, and writes the answer into the file's `verification` block. That rewrite of the facets file is the only one allowed.
+   - **Exit 0:** read `verification` back from the facets file. The report uses that verdict and names who gave it, for example "verified by codex (verify-only pass, `verified_at`)".
+   - **Non-zero:** the file is unchanged. Keep the UNVERIFIED banner at the top of the report, with `verification.error_class` and `fable_until`. Give the owner the `schedule.mjs add once …` command the script printed, word for word; do not run it. When the verify-only pass lands later, re-render the report banner from the file's new `verification` block.
+   - Never write a verdict yourself in place of the script's. An opus verdict is the same model family as the analysts.
+2. **The first paragraph of every report states the run history** from `run_history`. Name each date in `missing_runs` ("the 2026-10-04 run wrote a manifest and no facets file, so that week was never analysed") and give `gap_days` with its dates ("2 days, 2026-10-04 to 2026-10-06, are in no manifest"). When `missing_runs` is empty and `gap_days` is 0, write "no missing week". When `run_history.reported` is false, say the history was not reported and a missing week cannot be ruled out.
 
 ## Report rules
 

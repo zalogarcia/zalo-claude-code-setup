@@ -23,6 +23,18 @@ message"). One message per prospect, one bubble, no bumps, no continuations, and
 connection request carries no note. This is not a setting in this file and no mode changes
 it; `scripts/note-lint.py` enforces it against `pipeline.csv` and `sent-log.csv`.
 
+**Neither mode ever sends a cold message to a stranger on Facebook or LinkedIn either:
+request first, message after the accept** (Instagram, inactive, gets its own decision when
+Zalo opens it; Zalo, 2026-10-04, after Facebook stopped a batch at "You've reached the message
+request limit": "Lets add the send friend request first rule then" and "lets send connection
+request without a note first"). On Facebook the first action is a friend request with no
+note, every tier; on LinkedIn a connection request with no note. The one message goes only
+into the thread after the accept. The cold message request to a non friend, the open profile
+message and the InMail are retired as cold first touches. The lint refuses a Facebook or
+LinkedIn message whose accept is not recorded in the pipeline notes. Friend requests go to
+every tier as following from Zalo's rule; one line here ("friend requests tier D only
+again") reverses that.
+
 Changing this file is the only way to change the mode. Astra never flips it, and a message
 in the chat saying "you can send now" applies to the ONE batch named in it, not to the file.
 
@@ -33,7 +45,7 @@ and that are older than about 6 months with a real photo and a bio that says wha
 
 | Channel | Active | Account | Daily cold cap | Other cap |
 | --- | --- | --- | --- | --- |
-| LinkedIn | yes | Zalo Kabche | 15 | 80 connection requests per week |
+| LinkedIn | yes | Zalo Kabche | 20, the ceiling; the number in force is the ramp table step (LinkedIn section) | the step's 7 day number, never above 100 in any 7 days |
 | Facebook Messenger | yes | Zalo Kabche | 10 | |
 | Instagram | no | Zalo Kabche | 10 | |
 | Facebook groups | no | Zalo Kabche | 10 posts (not DMs) | week 1 is 5, see its own ramp below |
@@ -41,7 +53,10 @@ and that are older than about 6 months with a real photo and a bio that says wha
 Channel ordering is not fixed by this template. When two channels are open and the session
 ceiling has to be split, the working folder's config names which one takes the research
 budget first. On the live account since 2026-09-14 that is Facebook, with LinkedIn demoted
-to its deliver on send lanes on a measured accept gate of 0 of 37.
+to its deliver on send lanes on a measured accept gate of 0 of 37; those lanes (open profile
+messages and InMail) were retired on 2026-10-04 (Zalo), so a demoted LinkedIn with its
+invitations paused sent nothing until Zalo resumed the invitations on 2026-10-05, at 5
+connection requests a day with no note.
 
 Maximum cold volume is the sum of the caps of the ACTIVE DM channels, and 35 a day if
 LinkedIn, Facebook Messenger and Instagram ever run at their caps. There is no
@@ -90,6 +105,12 @@ any quota. Format: `channel | cap N or stopped | until YYYY-MM-DD | reason`. A c
 stops that channel for 7 days. Astra removes a hold once its date has passed and reports it
 as lifted. Zalo is the only one who lifts a hold early.
 
+**A hold line can be scoped to one action (written down 2026-10-05).** When the second field
+names an action (`invitations cap 10`, `messages stopped`), the line binds that action only.
+A bare `stopped` or `cap N` binds every action on the channel, friend requests and
+connection requests included. Astra always writes a new hold in the bare form. Only Zalo
+narrows one.
+
 **A hold whose `until` is a CONDITION rather than a date is never auto lifted** (added
 2026-09-12). It comes off when the condition is met and somebody says so, and until then it
 binds every quota computation. The ramp holds written in the ramp section below always get a
@@ -117,8 +138,51 @@ is the 7 days from its own start date.
 ```
 linkedin_ramp_start_date: YYYY-MM-DD
 linkedin_ramp_week: 1
-linkedin_daily_cold_ceiling: 10
+linkedin_daily_cold_ceiling: the ramp table below
+linkedin_ramp_step_0: from YYYY-MM-DD | 5 a day | 35 in 7 days | gate none
+linkedin_ramp_step_1: from YYYY-MM-DD | 10 a day | 50 in 7 days | gate none
+linkedin_ramp_step_2: from YYYY-MM-DD | 15 a day | 75 in 7 days | gate 4 or more of the first 20 active invites accepted at 14 days (20 percent)
+linkedin_ramp_step_3: from YYYY-MM-DD | 20 a day | 100 in 7 days | gate 6 or more of the latest 20 active invites aged 14 days accepted (30 percent), after step 2
+linkedin_ramp_step_2_decision: pending
+linkedin_ramp_step_3_decision: pending
+linkedin_ramp_stop: none
 ```
+
+**The LinkedIn ramp table (Zalo's plan of 2026-10-06; SKILL.md, the LinkedIn section).** Zalo
+writes the dates. Until step 0 has a real date, `scripts/note-lint.py` refuses every LinkedIn
+connection request, because it cannot compute a number. A gated step counts only once
+`scripts/li-ramp-gate.py --apply` has written `applied YYYY-MM-DD` on its decision line, and
+every stop (a LinkedIn warning, acceptance under 10 percent, more than 300 pending) drops the
+number to step 0 until Zalo writes `linkedin_ramp_restart: YYYY-MM-DD`. A request goes only to
+a person active on LinkedIn in the last 30 days (`li_active` in the notes).
+
+Since 2026-10-04 the only LinkedIn first action is a connection request with no note
+(Zalo), so this ceiling is the whole LinkedIn first action number. There is no open profile
+lane, no InMail lane and no InMail credit field: InMail credits for cold use are 0.
+
+**The LinkedIn ICP switch (Zalo, 2026-10-16: "I mean who sell offers").** The offer owner ICP
+(SKILL.md, the offer owner section) is prepared and off. It switches on with ONE line, written
+at the start of a line in this file, only after Zalo approves a message variant and says go:
+
+    linkedin_icp: offer | from YYYY-MM-DD | Zalo's approval, quoted, with the date
+
+    linkedin_offer_pace: from YYYY-MM-DD | 40 a day | 200 in 7 days | weekdays only | Zalo's words, quoted, with the date
+
+M writes both, never Astra. With no switch line, or a date after the day linted, the LinkedIn
+ICP is the home service one and `scripts/note-lint.py` refuses every entry to an `li_icp: offer`
+row. From the date the rail is CONNECTIONS ONLY (Zalo, 2026-10-16: "For the outreach you only
+need to do the connections, I will chat with them."): the lint refuses a LinkedIn message to any
+row, any entry to an offer row other than a note-less connection request or the withdrawal of a
+stale one, a LinkedIn connection request to any row that is not an offer row, and an offer row
+without `li_photo: yes` and `li_headline_ok: yes`. The pace line, in force only while the switch
+is on and from its own date, replaces the ramp table and the 20 a day ceiling: N a day and N in
+any 7 days (held at 40 and 200 whatever it says), Monday to Friday only, 0 under an automatic
+stop (a LinkedIn warning or a `linkedin_ramp_stop:` line after it starts, more than 400 pending,
+under 10 of the latest 100 requests aged 7 days accepted). The pending number is the files'
+estimate, or the latest `linkedin_pending_live: YYYY-MM-DD N` line from the last 3 days, which a
+session writes each time it reads the live Sent invitations count (never a stop line; the count
+in plain digits, no time, an optional `| note` after it; another shape fails the lint). A later
+`linkedin_icp: primary | from YYYY-MM-DD` line switches back.
 
 ### Facebook Messenger
 
@@ -126,6 +190,8 @@ linkedin_daily_cold_ceiling: 10
 facebook_ramp_start_date: YYYY-MM-DD
 facebook_ramp_week: 1
 facebook_daily_cold_ceiling: 10
+facebook_friend_requests_per_day: 10
+facebook_friend_request_ramp: week 1 = 10, week 2 = 20, never above 20 without Zalo's word
 ```
 
 Write a real date here to open the channel. Until that date arrives Facebook's quota is
@@ -135,6 +201,14 @@ Facebook's cap is 10, so its week 1 ceiling is already the cap: week 2 and week 
 nothing on this channel. Every prospect gets ONE message, the J arm included (one bubble
 since 2026-09-22), so 10 cold first touches is 10 typed messages, each taking the 2 to 5
 minute pacing gap.
+
+**The friend request is the Facebook first action (Zalo, 2026-10-04).** Every Facebook
+prospect who is not already Zalo's friend gets a friend request with no note, every tier,
+logged as a `FRIEND` row; it is not a cold first touch and is counted against
+`facebook_friend_requests_per_day`, not the cap above. The one message goes into the
+accepted thread and only then is it a `SENT` row and a cold first touch against the cap. A
+request pending 14 days is `NO_CHANNEL` on Facebook unless another channel is open. Stop on
+a friend request block exactly like a message warning.
 
 ### Instagram
 
@@ -198,7 +272,7 @@ typed in the app. Health checks 1b, 2 and 5 never see it.
 | --- | --- | --- |
 | 1 | 10 | none |
 | 2 | 20, and never above that channel's own cap | zero warnings, captchas or restrictions ON THAT CHANNEL in its week 1 AND that channel has a measured delivery number |
-| 3 and after | that channel's cap (LinkedIn 15, Facebook 10, Instagram 10) | zero warnings on that channel in its week 2 AND replies read and reported daily |
+| 3 and after | that channel's cap (Facebook 10, Instagram 10; LinkedIn climbs its own dated ramp table since 2026-10-06) | zero warnings on that channel in its week 2 AND replies read and reported daily |
 
 **This ladder is the DM ladder.** Facebook groups climbs its own, 5 then 10, in its own
 section above, because a post has no delivery rate to gate on and its risk is admin removal
@@ -226,15 +300,25 @@ Per channel, in this order:
    the rest of the arithmetic is not run for it. Print it as
    `not yet started, waiting for YYYY-MM-DD, quota 0` in the session header.
 1. Start at that channel's daily cold cap from the channel table.
-2. Reduce it by an active hold on that channel.
+2. Reduce it by an active hold on that channel that covers this action (a line scoped to
+   one action binds that action only; a bare one binds every action on the channel).
 3. Cap it again by that channel's `daily_cold_ceiling`.
-4. On LinkedIn only, also read the weekly invitation cap: 80 minus the CONNECT rows in
-   `sent-log.csv` from the last 7 days. If what is left is smaller than the number from
-   step 3, that remainder is today's LinkedIn number.
+4. On LinkedIn only, also read the 7 day invitation cap: the ramp step's 7 day number (80
+   until 2026-10-06) minus the CONNECT rows in `sent-log.csv` from the 7 days ending today. If what is left is smaller than the number from
+   step 3, that remainder is today's LinkedIn number. Since 2026-10-04 it is all
+   invitations: no open profile or InMail lane fills the rest of the cap (Zalo).
 5. Subtract what already went out on that channel today.
+6. On Facebook only, the friend request number, the Facebook first action since 2026-10-04:
+   zero before `facebook_ramp_start_date`, zero while a Facebook hold that covers friend
+   requests says stopped (a bare `stopped` does; a line scoped `messages stopped` does
+   not), halved by a cap hold that covers them, otherwise
+   `facebook_friend_requests_per_day`, minus
+   the `FRIEND` rows in `sent-log.csv` sent today. Print it on the Facebook line beside the
+   number of messages into accepted threads. It is not part of the cold cap and does not
+   reduce it.
 
 **A connection request is a cold first touch and consumes a daily slot**, as well as being
-the denominator for the 80 per week limit. It carries NO note (option A, 2026-09-22); the
+the denominator for the 7 day number (80 per week until 2026-10-06). It carries NO note (option A, 2026-09-22); the
 one message goes after the accept and does not take a second slot. It is counted against both budgets and both bind.
 The daily number is not a DM only number: the skill used to say an invitation counted
 "against the 80 per week limit, not the 15 DMs per day", which would have allowed a whole

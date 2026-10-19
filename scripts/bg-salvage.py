@@ -47,6 +47,15 @@ call with no result, because the worker died inside it, is listed first as
 UNKNOWN. A dead worker's writes are work that already landed, so they also
 rule out the "nothing salvageable" verdict.
 
+Under it, a TELEGRAM SENDS TO THE OWNER section (2026-10-10): every Bot API
+call through Bash that delivers a message (sendMessage, sendPhoto,
+sendDocument, any other send*, forward, copy), with the method, the time, the
+caption or the first 80 characters of the text, and the message id Telegram
+answered with. A send is not a production write, so it was listed nowhere:
+bg70 sent Zalo a screenshot, died on a usage limit a minute later, and the
+worker that resumed its job sent the same screenshot again. A resumed worker
+reads this section as "the owner has these, do not send them again".
+
 Usage:
     python3 ~/.claude/scripts/bg-salvage.py                  # last 180 min
     python3 ~/.claude/scripts/bg-salvage.py --since 600      # last 10 h
@@ -56,8 +65,9 @@ Usage:
     python3 ~/.claude/scripts/bg-salvage.py --report <lane>  # worker's full report -> /tmp
                                                              # (its draft, labelled, when
                                                              # it died without a final one)
-    python3 ~/.claude/scripts/bg-salvage.py --writes <runId> # one run's PRODUCTION WRITES,
-                                                             # any age (runId, lane or path)
+    python3 ~/.claude/scripts/bg-salvage.py --writes <runId> # one run's PRODUCTION WRITES
+                                                             # and TELEGRAM SENDS, any age
+                                                             # (runId, lane or path)
 
 Test fixture: python3 ~/.claude/scripts/bg-salvage.test.py
 """
@@ -71,9 +81,10 @@ import shlex
 import subprocess
 import sys
 import time
+from bisect import bisect_right
 from datetime import datetime
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import unquote_plus, urlsplit
 
 
 def _env_path(var, default):
@@ -721,6 +732,9 @@ def sql_write(sql):
 _LOCAL_HOSTS = {"localhost", "127.0.0.1", "0.0.0.0", "::1", "host.docker.internal"}
 # POSTs that change nothing anyone relies on: a Telegram note to Zalo (the
 # brief says so), a model call, an OAuth or Supabase sign-in token exchange.
+# A Telegram send is listed all the same, in a section of its own (see
+# "Telegram sends" below): not a write to production, but a message a resumed
+# worker must not send a second time.
 _NOT_PRODUCTION_URLS = [re.compile(p, re.I) for p in (
     r"^https?://api\.telegram\.org/bot[^/\s]*/(send|get|edit|answer|copy|forward)",
     r"^https?://api\.openai\.com/v1/(chat|responses|completions|embeddings|audio|images|moderations)",
@@ -1150,7 +1164,11 @@ def _written_body(path, written):
     return None
 
 
-_SCRATCH_ROOTS = ("/tmp/", "/private/tmp/", "/var/folders/", "/private/var/folders/")
+# BG_SALVAGE_SCRATCH_ROOTS: the suite's layouts live under the system temp
+# dir, so a case about a file that is NOT scratch has to say where scratch is.
+_scratch_env = os.environ.get("BG_SALVAGE_SCRATCH_ROOTS")
+_SCRATCH_ROOTS = (tuple(p for p in _scratch_env.split(":") if p.strip()) if _scratch_env
+                  else ("/tmp/", "/private/tmp/", "/var/folders/", "/private/var/folders/"))
 
 
 def _script_body(path, written):
@@ -1163,7 +1181,7 @@ def _script_body(path, written):
         return body
     p = _norm_path(path)
     try:
-        if p.startswith("/tmp/") or os.path.realpath(p).startswith(_SCRATCH_ROOTS):
+        if p.startswith(_SCRATCH_ROOTS) or os.path.realpath(p).startswith(_SCRATCH_ROOTS):
             if os.path.isfile(p) and os.path.getsize(p) <= 512_000:
                 with open(p, encoding="utf-8", errors="replace") as f:
                     return f.read()
@@ -1214,6 +1232,11 @@ def _code_of(prog, args, bodies, written):
                 continue
         elif py and a == "-m":
             return []  # a module run (python3 -m http.server), not a script of the worker's
+        elif a == "-":
+            # `python3 - "$D" <<'EOF'`: the program is stdin and the words after
+            # the dash are its arguments. Read as a script named "$D", the
+            # heredoc was dropped and bg82's send (message 21417) with it.
+            return out or [(f"{prog} stdin", b, args[i + 1:]) for b in bodies]
         elif a in value_flags:
             i += 2
             continue
@@ -1424,6 +1447,8 @@ def _executed_script(words):
             a = args[i]
             if a.startswith("-") and not a.startswith("--") and "c" in a[1:]:
                 return None  # `bash -c text`: _nested reads the text
+            if a.startswith("-") and not a.startswith("--") and "n" in a[1:]:
+                return None  # `zsh -n f.sh` checks the syntax and runs nothing
             if a in ("-o", "+o", "-O", "+O"):
                 i += 2
             elif a.startswith(("-", "+")):
@@ -1437,6 +1462,11 @@ def _executed_script(words):
 
 
 _PKG_DEPLOY_WORDS = {"deploy", "publish", "release", "ship"}
+# A shell script that reads --dry-run as ITS OWN flag: a `case` arm
+# (`--dry-run) DRY=1`, `--dry-run|-n)`) or a comparison (`= "--dry-run"`). The
+# flag merely named for another command (`git push --dry-run`) does not count,
+# so a script that ignores the flag still lists what it wrote.
+_OWN_DRY_RUN = re.compile(r"""--dry-?run["']?(?:\s*\|[^)\n]*)?\)|(?:==?|!=)\s*["']?--dry-?run\b""")
 _POSITIONAL = re.compile(r"\$\{([1-9])(?::?-([^}]*))?\}|\$([1-9])")
 _LITERAL_ASSIGN = re.compile(
     r"""(?:^|[;\s])(?:local\s+|export\s+|readonly\s+)?([A-Za-z_]\w*)="""
@@ -1479,11 +1509,22 @@ def _argv_write(words, bodies, written, with_db, g=None, depth=0, env=None):
     # writes in bg-1790164291634 were invisible without this).
     script = _executed_script(words)
     if script is not None and depth < 3:
-        body = _script_body(script, written)
+        # `S=/tmp/x; $S/ship.sh`: under the spelling the command used first (a
+        # heredoc recorded "$S/ship.sh" as its key), then with the variables
+        # this call assigned filled in, the way the Telegram scan finds a
+        # sender helper. Without the second, a git push in that script was
+        # not listed while `bash /tmp/x/ship.sh` was.
+        body = at = None
+        for at in dict.fromkeys((script, _expand(script, {"HOME": str(HOME), **(env or {})}))):
+            body = _script_body(at, written)
+            if body:
+                break
         if body:
             shebang = body.lstrip()[:200].split("\n", 1)[0]
             run_args = args if prog not in _SHELLS and words[0] not in ("source", ".") \
                 else args[args.index(script) + 1:] if script in args else []
+            if {"--dry-run", "--dryrun"} & set(run_args) and _OWN_DRY_RUN.search(body):
+                return None  # the script's own dry run: it prints its commands and runs none
             if shebang.startswith("#!") and re.search(r"python|node|deno|bun", shebang):
                 what = _code_write(body, python="python" in shebang, env=env, args=run_args)
                 found = [what] if what else []
@@ -1491,7 +1532,7 @@ def _argv_write(words, bodies, written, with_db, g=None, depth=0, env=None):
                 found = [h[0] for h in _bash_hits(_bind_args(body, run_args), written, g, depth + 1)]
             if found:
                 what = "; ".join(dict.fromkeys(found))
-                return f"{what} (in {script})", f"[{what}, in {script}] {seg}"
+                return f"{what} (in {at})", f"[{what}, in {at}] {seg}"
     nf_pkg = _nonflags(args)
     if prog in ("npm", "pnpm", "yarn", "bun") and nf_pkg and "--dry-run" not in args:
         name = nf_pkg[1] if nf_pkg[0] == "run" and len(nf_pkg) > 1 else nf_pkg[0]
@@ -1546,6 +1587,14 @@ def _argv_write(words, bodies, written, with_db, g=None, depth=0, env=None):
                 and any(a == "--send-draft" or a.startswith("--send-draft=") for a in args) \
                 and "--dry-run" not in args:
             return "mail_watch --send-draft", seg
+        # Named senders whose write is a browser click or an SMTP call, so the
+        # code scan below finds no write method in them (bg71, 2026-10-14:
+        # four OB ticket replies listed as 0 writes).
+        if nf and os.path.basename(nf[0]) == "post-reply.mjs" and "--dry-run" not in args:
+            return "post-reply.mjs (OB ticket reply)", seg
+        if prog.startswith("python") and nf and os.path.basename(nf[0]) == "send_custom.py" \
+                and "--send" in args:
+            return "send_custom.py --send (email)", seg
         if nf and os.path.basename(nf[0]) == "schedule.mjs" and len(nf) > 1 \
                 and nf[1] in ("add", "update", "remove"):
             return f"schedule.mjs {nf[1]}", seg
@@ -1701,7 +1750,12 @@ _REDACTIONS = [
     (re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{16,})"), "[REDACTED_GH_TOKEN]"),
     (re.compile(r"\bAKIA[0-9A-Z]{16}\b"), "[REDACTED_AWS_KEY]"),
     (re.compile(r"\bAIza[0-9A-Za-z_\-]{30,}"), "[REDACTED_GOOGLE_KEY]"),
-    (re.compile(r"\b\d{6,12}:[A-Za-z0-9_\-]{30,}"), "[REDACTED_TG_TOKEN]"),
+    # in a URL the token follows "bot" with no word boundary (/bot123:AA.../sendPhoto):
+    # \b alone let it through, also in a production write row (2026-10-10)
+    (re.compile(r"(?:\b|(?<=bot))\d{6,12}:[A-Za-z0-9_\-]{30,}"), "[REDACTED_TG_TOKEN]"),
+    # ... and whatever else stands for the token in a Bot API URL, short or
+    # odd shaped; a $VAR or {placeholder} is a name, not a secret
+    (re.compile(r"""(?i)(api\.telegram\.org/(?:file/)?bot)(?![$\{%<\[])[^/\s'"`]+"""), r"\1[REDACTED]"),
     # not `demo-gptlive-token --project-ref ...`: the word must stand alone
     # a credential carries a digit or is a $VAR; "Basic Monthly" is a plan name
     (re.compile(r"(?i)(?<![\w-])(Bearer|Basic|Token)\s+(?!\[REDACTED)(?=[A-Za-z0-9._~+/=\-${}]*[\d$])"
@@ -1756,6 +1810,503 @@ def redact(text):
 def one_line(text, limit=160):
     s = " ".join(redact(str(text)).split())
     return s if len(s) <= limit else s[: limit - 3] + "..."
+
+
+def _excerpt(text, limit=80):
+    """The first `limit` characters on one line, redacted before the cut so a
+    secret can never survive as a half."""
+    s = " ".join(redact(str(text)).split())
+    return s if len(s) <= limit else s[:limit] + "..."
+
+
+# ---- Telegram sends -------------------------------------------------------
+# Not a production write (the exemption in _NOT_PRODUCTION_URLS stays), but a
+# message the owner already has. bg70 sent Zalo a screenshot (message 24983),
+# died on a usage limit a minute later, and the worker that resumed its job
+# sent the same screenshot again (25011): `--writes` listed four writes and no
+# send (2026-10-10). So every Bot API call that DELIVERS a message is listed
+# in a section of its own, found the way the writes are: per simple command,
+# through the scripts the command ran, never from text that only mentions the
+# URL (a grep pattern, an echo, a script nobody ran).
+#
+# A wrong row costs as much as a missing one here: the header says "do NOT
+# send these again". So a send is listed for sure only from a curl command
+# that ran: in the call itself, or in a script whose name says sender
+# (tg_send.sh, tg.sh, ob-custom-send.sh). Every other place the URL can sit,
+# called WEAK below, is listed only when the call's result holds Telegram's
+# answer: code (it may hold the URL as a fixture), a test file, and a tool
+# that sends on one path of many (codex-autoupdate.sh gave 11 phantom rows,
+# one per run, before this rule).
+#
+# The method is the path segment right after bot<token>, whatever stands for
+# the token: ${VAR}, {tok}, a literal, "' + t + '", $(cat file).
+_TG_URL = re.compile(
+    r"api\.telegram\.org/bot(?:\$\([^)\n]{0,200}\)|[^/\n]){0,200}?/([A-Za-z]+)(?![A-Za-z])", re.I)
+_TG_ALSO_DELIVER = {"forwardmessage", "forwardmessages", "copymessage", "copymessages"}
+_TG_FORM = {"-F", "--form", "--form-string"}
+_TG_DATA = {"-d", "--data", "--data-raw", "--data-binary", "--data-ascii", "--data-urlencode", "--json"}
+_SHELL_VAR = re.compile(r"\$\{([A-Za-z_]\w*)\}|\$([A-Za-z_]\w*)")
+# A send from code needs an HTTP call in the code's OWN language: Python that
+# greps run logs for the URL, or that patches a JS file holding a fetch to it,
+# sends nothing (both were in the run logs of the week this was built).
+_TG_PY_CALL = re.compile(r"\brequests\s*\.|\bhttpx\s*\.|\burllib\b|\burlopen\b|\bhttp\.client\b"
+                         r"|\baiohttp\b|\bsubprocess\b|\bos\.system\b")
+_TG_JS_CALL = re.compile(r"\bfetch\s*\(|\baxios\b|\bhttps?\.request\s*\(|\bgot\s*\(|\bundici\b"
+                         r"|\bexecSync\b|\bspawn(?:Sync)?\b")
+_TG_SENDER_NAME = re.compile(r"(?i)(?:^|[^a-z])(?:tg|telegram|send|notify)(?:[^a-z]|$)")
+_TG_TEST_FILE = re.compile(r"(?:^|/)(?:tests?|__tests__)/|(?:^|/)test_[\w.-]+$|\.(?:test|spec)\.\w+$|_test\.\w+$")
+# a path and nothing else: `eval "$(python3 -c "...TELEGRAM_BOT_TOKEN...")"` also
+# comes through as one word with a slash in it
+_TG_PLAIN_PATH = re.compile(r"[\w ./~+@%-]*[\w.+@%-]+")
+_TG_DISK = {}
+_TG_CAT = re.compile(r"""\$\(\s*(?:cat\s+|<\s*)["']?([^"')\s]+)["']?\s*\)""")
+_TG_QUOTED_METHOD = re.compile(r"""["'`]((?:send|forward|copy)[A-Z][A-Za-z]+)["'`]""")
+_TG_CODE_FIELD = re.compile(r"""\b(caption|text)\b["']?\s*[:=]\s*(["'`])((?:(?!\2)[^\\\n]|\\.)*)\2""")
+
+
+def _tg_delivers(method):
+    """True for a Bot API method that puts a new message in the chat: every
+    send* but the typing indicator, plus forward and copy. getUpdates, getMe
+    and getFile are reads; an edit or a delete adds no message."""
+    m = method.lower()
+    return (m.startswith("send") and m != "sendchataction") or m in _TG_ALSO_DELIVER
+
+
+def _expand(word, env):
+    """$NAME and ${NAME} replaced by what this command line assigned to them
+    (API="https://api.telegram.org/bot$T"; curl "$API/sendDocument")."""
+    for _ in range(3):
+        new = _SHELL_VAR.sub(lambda m: str(env.get(m.group(1) or m.group(2), m.group(0))), word)
+        if new == word:
+            break
+        word = new
+    return word
+
+
+def _tg_body_fields(text, fields):
+    """The fields of a request body: a JSON object, else name=value&name=value."""
+    t = text.strip()
+    if t.startswith("{"):
+        try:
+            obj = json.loads(t)
+        except ValueError:
+            obj = None
+        if isinstance(obj, dict):
+            for k, v in obj.items():
+                if isinstance(v, list):
+                    fields.setdefault(str(k), json.dumps(v))
+                elif isinstance(v, (str, int, float)) and not isinstance(v, bool):
+                    fields.setdefault(str(k), str(v))
+            return
+    for pair in t.split("&"):
+        k, eq, v = pair.partition("=")
+        if eq and re.fullmatch(r"\w+", k):
+            fields.setdefault(k, unquote_plus(v))
+
+
+def _tg_field(flag, val, fields, written):
+    """One -F / -d value of a curl command, into the request's fields by name.
+    An upload (photo=@shot.png) is kept as the file's name, and a text read
+    from a file (caption=<cap.txt, the form the telegram-edit-guard asks for)
+    as that text when the transcript wrote the file."""
+    # --form-string "caption=$(cat cap.txt)": the file's text, when the transcript has it
+    cat = _TG_CAT.fullmatch(val.partition("=")[2].strip())
+    if cat and _script_body(cat.group(1), written) is not None:
+        val = val.partition("=")[0] + "=" + _script_body(cat.group(1), written)
+    if flag in _TG_FORM:
+        name, eq, v = val.partition("=")
+        if not eq:
+            return
+        if flag != "--form-string" and v[:1] == "@":
+            fields.setdefault("@file", os.path.basename(v[1:].split(";")[0].strip("'\"")))
+        elif flag != "--form-string" and v[:1] == "<":
+            body = _script_body(v[1:], written)
+            if body is not None:
+                fields.setdefault(name, body)
+            else:
+                fields.setdefault("<" + name, v[1:])
+        else:
+            fields.setdefault(name, v)
+    elif flag == "--data-urlencode":
+        name, eq, v = val.partition("=")
+        if eq:
+            fields.setdefault(name, v)  # curl encodes it: the value is the text as typed
+    else:
+        if val[:1] == "@":
+            val = _script_body(val[1:], written) or ""
+        _tg_body_fields(val, fields)
+
+
+def _tg_curl(args, env, written, configs):
+    """[(method, fields)] for the Telegram sends one curl command makes.
+    `configs` holds the curl config texts this command line built: by
+    file, and under "-" what reaches stdin. A config keeps the token out of
+    argv (printf 'url = "https://api.telegram.org/bot%s/sendDocument"' "$T" |
+    curl -K - ...), so the URL is there and not among the words."""
+    methods, fields, i = [], {}, 0
+    while i < len(args):
+        a = args[i]
+        flag, val = a, None
+        if a.startswith("--") and "=" in a:
+            flag, _, val = a.partition("=")
+        elif re.match(r"-[FdK].", a):
+            flag, val = a[:2], a[2:]
+        if flag in _TG_FORM or flag in _TG_DATA or flag in ("-K", "--config"):
+            if val is None:
+                i += 1
+                val = args[i] if i < len(args) else ""
+            val = _expand(val, env)
+            if flag in ("-K", "--config"):
+                text = configs.get(val if val == "-" else _norm_path(val)) or (
+                    "" if val == "-" else _script_body(val, written) or "")
+                methods += [m.group(1) for m in _TG_URL.finditer(text) if _tg_delivers(m.group(1))]
+            elif flag in _TG_DATA and val == "@-":
+                _tg_body_fields(configs.get("-") or "", fields)  # the body is the heredoc
+            else:
+                _tg_field(flag, val, fields, written)
+        else:
+            # the URL is a word of its own, so a header or a text that only
+            # quotes the URL (Referer: https://..., text=see https://...) is not one
+            u = _expand(val if val is not None else a, env).strip("'\"")
+            m = _TG_URL.search(u)
+            if m and u[:m.start()].lower() in ("", "http://", "https://") and _tg_delivers(m.group(1)):
+                methods.append(m.group(1))
+                if u[m.end():].startswith("?"):
+                    _tg_body_fields(u[m.end() + 1:].split("#")[0], fields)
+        i += 1
+    return [(m, fields) for m in methods]
+
+
+def _tg_code(code, python):
+    """[(method, fields)] for the Telegram sends inline code or a script may
+    make: the URL with its method, in code that makes an HTTP call. The
+    caption or text is read when it is a string literal after the URL. Always
+    weak: a suite of fixtures and a tool's docstring hold the same URL."""
+    if not (_TG_PY_CALL if python else _TG_JS_CALL).search(code):
+        return []
+    hits = [m for m in _TG_URL.finditer(code) if _tg_delivers(m.group(1))]
+    if not hits and "api.telegram.org/bot" in code:
+        # the method is a variable, f".../bot{tok}/{method}": the methods the
+        # code names as strings, in order (call("sendMessage", ...))
+        return [(m.group(1), {}) for m in _TG_QUOTED_METHOD.finditer(code) if _tg_delivers(m.group(1))]
+    out = []
+    for k, m in enumerate(hits):
+        end = hits[k + 1].start() if k + 1 < len(hits) else len(code)
+        lit = _TG_CODE_FIELD.search(code, m.end(), min(end, m.end() + 800))
+        out.append((m.group(1), {lit.group(1): lit.group(3)} if lit else {}))
+    return out
+
+
+def _tg_script(raw, expanded, written):
+    """(body, weak) of a shell script a command ran, for the Telegram scan.
+    The transcript's copy or a scratch file first, under the spelling the
+    command used ("$E/tools/tg_send.sh" is the key a heredoc recorded) and
+    then with its variables filled in. Else the file on disk wherever it is:
+    the video rail sends every preview through ~/.claude/skills/yt-video-edit/
+    scripts/tg_send.sh, which no transcript wrote (a helper it calls in turn
+    is found the same way, when the caller names Telegram). Weak unless the
+    file's name says sender, and always weak for a test file."""
+    p = _norm_path(expanded)
+    weak = bool(_TG_TEST_FILE.search(p)) or not _TG_SENDER_NAME.search(os.path.basename(p))
+    for path in dict.fromkeys(x for x in (raw, expanded) if x):
+        body = _script_body(path, written)
+        if body:
+            return body, weak
+    if not p.startswith("/"):
+        return None, weak  # relative, and the call's directory is not known
+    if p not in _TG_DISK:
+        body = None
+        try:
+            if os.path.isfile(p) and os.path.getsize(p) <= 512_000:
+                with open(p, encoding="utf-8", errors="replace") as f:
+                    body = f.read()
+        except (OSError, ValueError):
+            body = None
+        # Only a file that names Telegram is walked: workers run repo scripts
+        # all day, and a tokenizer pass over each made the replay 7 times slower.
+        _TG_DISK[p] = body if body and "telegram" in body.lower() else None
+    return _TG_DISK[p], weak
+
+
+def _tg_scan(command, written, g, depth=0):
+    """[(method, fields, script, weak)] for every Telegram send a shell
+    command makes or may make. `script` is the file the send sits in when the
+    command ran one; `weak` is explained at the top of this section."""
+    sends, shell_env, configs, piped = [], {"HOME": str(HOME)}, {}, None
+    for raw, bodies, outs, env in _segments(command, g, depth):
+        words = raw
+        if not words or words[0] == "export":
+            for w in words[1:]:
+                k, eq, v = w.partition("=")
+                if eq and re.fullmatch(r"[A-Za-z_]\w*", k):
+                    shell_env[k] = v
+            shell_env.update(env)
+            continue
+        # PATH=/tmp/rig/shim:$PATH helper.sh: a test rig's stand-in curl answers
+        # with canned JSON and sends nothing (three phantom rows in one real log)
+        own_path = {**shell_env, **env}.get("PATH", "")
+        own_path = _norm_path(_expand(own_path, {**shell_env, **env}).split(":")[0])
+        if own_path.startswith(_SCRATCH_ROOTS):
+            continue
+        # S=~/dev/.scratch/x; $S/tg-send.sh a b: the script is found by its real path
+        env = {**shell_env, **env}
+        words = [_expand(w, env) for w in raw]
+        prog, args = os.path.basename(words[0]), words[1:]
+        stdin, piped = "\n".join(bodies) or piped or "", None
+        if prog in ("printf", "echo"):
+            # what a curl config is made of: kept by the file it went to, and
+            # for the next command in case it was piped there
+            piped = " ".join(args)
+            for t in outs:
+                configs[_norm_path(_expand(t, env))] = piped
+            continue
+        script = _executed_script(words)
+        if script is not None and depth < 3:
+            body, weak = _tg_script(_executed_script(raw), script, written)
+            if not body and _TG_PLAIN_PATH.fullmatch(script) and _TG_SENDER_NAME.search(os.path.basename(script)):
+                # A sender by its name that cannot be read: a relative path
+                # after a cd, a file since deleted, one under ~/Documents that
+                # answers EDEADLK. Weak, and the method is not known.
+                sends.append(("send*", {}, f"{script}, not readable now", True))
+                continue
+            if body:
+                shebang = body.lstrip()[:200].split("\n", 1)[0]
+                run_args = args if prog not in _SHELLS and words[0] not in ("source", ".") \
+                    else args[args.index(script) + 1:] if script in args else []
+                if shebang.startswith("#!") and re.search(r"python|node|deno|bun", shebang):
+                    found = [(m, f, None, True) for m, f in _tg_code(body, "python" in shebang)]
+                else:
+                    found = _tg_scan(_bind_args(body, run_args), written, g, depth + 1)
+                sends += [(m, f, inner or script, weak or w) for m, f, inner, w in found]
+                continue
+        if prog == "curl":
+            sends += [(m, f, None, False) for m, f in _tg_curl(args, env, written, {**configs, "-": stdin})]
+        elif _is_runner(prog):
+            for where, code, _run_args in _code_of(prog, args, bodies, written):
+                src = where.split(" ", 1)[-1]
+                src = src if "/" in src or "." in src else None  # not `-c`, `-e`, `stdin`
+                sends += [(m, f, src, True) for m, f in _tg_code(code, prog.startswith("python"))]
+    return sends
+
+
+def telegram_sends(command, written):
+    """[(method, fields, script, weak)] for the Telegram sends one Bash call
+    makes or may make."""
+    if not isinstance(command, str) or not command.strip():
+        return []
+    g = write_guard()
+    try:
+        return _tg_scan(command, written, g)
+    except Exception:
+        return _tg_scan(command, written, None)
+
+
+def _tg_what(fields):
+    """What a send carried, as far as its command shows it: the attached file,
+    then the caption or the first 80 characters of the text."""
+    bits = []
+    if fields.get("@file") and not re.search(r"[${}*]", fields["@file"]):
+        bits.append(f"file: {_excerpt(fields['@file'], 60)}")
+    media = fields.get("media")
+    if isinstance(media, str) and media.lstrip().startswith("["):
+        try:
+            items = [x for x in json.loads(media) if isinstance(x, dict)]
+        except ValueError:
+            items = []
+        if items:
+            bits.append(f"media: {len(items)} item(s)")
+            caption = next((x["caption"] for x in items if isinstance(x.get("caption"), str)), None)
+            if caption and "caption" not in fields:
+                fields = {**fields, "caption": caption}
+    for name in ("caption", "text", "question"):
+        if isinstance(fields.get(name), str) and fields[name].strip():
+            v = fields[name].strip()
+            if re.fullmatch(r"\$\{?\w+\}?|\$\([^)]*\)", v):
+                bits.append(f"{name}: (set from {_excerpt(v, 60)}, not readable in the command)")
+            else:
+                bits.append(f'{name}: "{_excerpt(v)}"')
+            break
+        if fields.get("<" + name):
+            src = os.path.basename(fields["<" + name])
+            bits.append(f"{name}: (the text of {'a file' if re.search(r'[${}*]', src) else _excerpt(src, 60)})")
+            break
+    return "  ".join(bits)
+
+
+# Telegram's answer, as the run logs hold it: the Bot API envelope, the JSON a
+# jq filter rebuilt from it, or a line a formatter printed with both labels,
+# `ok: True | message_id: 24983 |` (the shape of the send that was missed).
+# Bare words such as `msg ok True 23380` are not guessed at: that row says
+# `unproven` and quotes the line.
+_TG_JSON_HEAD = re.compile(r'\{\s*"ok"\s*:\s*(true|false)\b')
+_TG_OK = re.compile(r"""\bok\b["']?\s*[:=|]?\s*["']?(true|false)\b""", re.I)
+_TG_MID = re.compile(r"""\bmessage_id\b["']?\s*[:=|]?\s*["']?(\d+)""")
+_TG_ID = re.compile(r"""\bid\b["']?\s*[:=|]?\s*["']?(\d{3,})""")
+_TG_REFUSAL = re.compile(r"message_id|desc|err|Bad Request|Forbidden|Unauthorized|Too Many Requests", re.I)
+# a call that never ran still has a result: the hook's or the harness's message
+_TG_NEVER_RAN = re.compile(r"\A\s*(?:PreToolUse:\w+ hook error|Permission to use \w+ has been denied"
+                           r"|The user doesn't want to proceed)")
+_TG_REASON_KEYS = ("description", "error", "err")
+_TG_TELLING = re.compile(r"message_id|\bok\b|\btrue\b|\bfalse\b|\berror|\bfail|Bad Request|Forbidden"
+                         r"|timed out|\bHTTP", re.I)
+
+
+def _tg_said(text):
+    """The part of a result that speaks of the send, for a row whose answer
+    could not be read: the lines naming ok, an id or an error when there are
+    any (a result often opens with other output), else its first words."""
+    lines = [l for l in text.splitlines() if _TG_TELLING.search(l)]
+    return _excerpt(" ".join(lines) if lines else text)
+
+
+def telegram_answers(text):
+    """Telegram's answers in a tool result, in order: [(ok, [message ids],
+    reason)]. An answer is an ok WITH a message id, or a refusal with its
+    reason. A JSON object counts when it starts with "ok": the Bot API
+    envelope (an album answers with a list), or what a jq filter rebuilt from
+    it ({"ok":true,"message_id":N}, the id under `id` / `ids`). A printed line
+    counts when it labels both `ok` and `message_id`."""
+    text = text[:200_000]
+    found, spans, dec = [], [], json.JSONDecoder()
+    for m in _TG_JSON_HEAD.finditer(text):
+        if spans and m.start() < spans[-1][1]:
+            continue  # inside an object already read
+        try:
+            obj, end = dec.raw_decode(text, m.start())
+        except ValueError:
+            # cut short by the output limit: read what the head of it shows
+            nxt = _TG_JSON_HEAD.search(text, m.end())
+            end = nxt.start() if nxt else len(text)
+            mid = re.search(r'"message_id"\s*:\s*(\d+)', text[m.start():end])
+            why = re.search(r'"description"\s*:\s*"((?:[^"\\]|\\.)*)"', text[m.start():end])
+            obj = {"ok": m.group(1) == "true", **({"message_id": int(mid.group(1))} if mid else {}),
+                   **({"description": why.group(1)} if why else {})}
+        spans.append((m.start(), end))
+        if not isinstance(obj, dict) or not isinstance(obj.get("ok"), bool):
+            continue
+        res, ids = obj.get("result"), []
+        mids = [r.get("message_id") for r in (res if isinstance(res, list) else [res, obj])
+                if isinstance(r, dict)]
+        if not isinstance(res, (dict, list)):
+            # rebuilt by a jq filter: {ok, id: .result.message_id}, {ok, ids: [...]}
+            mids += [obj.get("id")] + [x for k in ("ids", "message_ids")
+                                       if isinstance(obj.get(k), list) for x in obj[k]]
+        for mid in mids:
+            if isinstance(mid, int) and not isinstance(mid, bool) and mid not in ids:
+                ids.append(mid)
+        reason = next((obj[k] for k in _TG_REASON_KEYS if isinstance(obj.get(k), str) and obj[k]), "")
+        if not obj["ok"] and (reason or "error_code" in obj):
+            found.append([m.start(), False, [], reason])
+        elif obj["ok"]:
+            found.append([m.start(), True, ids, ""])
+
+    def outside(pos):
+        return not any(a <= pos < b for a, b in spans)
+
+    # kind 1 before kind 2 at one place: `message_id` wins over a bare `id`
+    tokens = [(m.start(), 0, m) for m in _TG_OK.finditer(text) if outside(m.start())]
+    tokens += [(m.start(), 1, m) for m in _TG_MID.finditer(text) if outside(m.start())]
+    tokens += [(m.start(), 2, m) for m in _TG_ID.finditer(text) if outside(m.start())]
+    cur, printed = None, []
+    breaks = [m.start() for m in re.finditer("\n", text)]
+    for pos, kind, m in sorted(tokens, key=lambda t: t[:2]):
+        if kind == 0:
+            cur = [pos, m.group(1).lower() == "true", [], "", None]
+            a, b = text.rfind("\n", 0, pos) + 1, text.find("\n", pos)
+            line = text[a:(b if b != -1 else len(text))]
+            if cur[1]:
+                printed.append(cur)
+            elif _TG_REFUSAL.search(line):
+                cur[3] = line
+                printed.append(cur)
+        elif cur is not None and cur[1] and bisect_right(breaks, cur[0]) == bisect_right(breaks, pos):
+            # only an id on the ok's own line: one printed further down may be
+            # another message's (an update a getUpdates in the same call listed)
+            if kind == 1 and not cur[2]:
+                cur[2].append(int(m.group(1)))
+            elif kind == 2 and cur[4] is None:
+                cur[4] = int(m.group(1))  # `ok=true id=21189`, used when no message_id follows
+    for c in printed:
+        found.append(c[:4] if c[2] or c[4] is None else [c[0], c[1], [c[4]], c[3]])
+    # An ok with no message id proves no send: every method that delivers a
+    # message answers with one, and a bare ok may be a getUpdates in the same
+    # call, a health check line, anything.
+    found = [f for f in found if f[2] or not f[1]]
+    out, seen = [], set()
+    for _, ok, ids, reason in sorted(found, key=lambda f: f[0]):
+        if ok and seen.issuperset(ids):
+            continue  # the same message again: a summary printed after the answer
+        seen.update(ids)
+        out.append((ok, ids, reason))
+    return out
+
+
+def _tg_result_text(res):
+    item = res.get("codex_item")
+    if item is not None:
+        return str(item.get("aggregatedOutput") or item.get("aggregated_output") or "")
+    return _result_text(res)
+
+
+def _tg_ids(ids):
+    return f"message_id {ids[0]}" if len(ids) == 1 else "message_ids " + ", ".join(map(str, ids))
+
+
+def _tg_rows(sends, res):
+    """[(send, outcome, note)] for the sends of one Bash call, from the call's
+    result: `sent` with the message ids when Telegram answered ok, `failed`
+    with its reason, `unproven` when the call returned but its result holds no
+    answer it can read (output sent to a file, cut, or bare words), `unknown`
+    when there is no result because the worker died inside the call. Weak
+    sends are kept, in order, only as far as the result holds answers that the
+    other sends of the call do not explain."""
+    sure = [s for s in sends if not s[3]]
+    if res is None:
+        return [(s, "unknown", "") for s in sure]
+    text = _tg_result_text(res)
+    if _TG_NEVER_RAN.match(text):
+        return []  # a hook blocked the call, or the permission was refused
+    answers = telegram_answers(text)
+    spare, kept = len(answers) - len(sure), []
+    for s in sends:
+        if not s[3]:
+            kept.append(s)
+        elif spare > 0:
+            kept.append(s)
+            spare -= 1
+    n = len(kept)
+    return [(s, outcome, note) for s, (outcome, note) in zip(kept, _tg_outcomes(n, answers, text))]
+
+
+def _tg_outcomes(n, answers, text):
+    """(outcome, note) for each of n sends, given the answers in the result."""
+    if not answers:
+        said = _tg_said(text)
+        return [("unproven", f'no answer readable in the result: "{said}"' if said
+                 else "the result is empty")] * n
+    if len(answers) == n:
+        groups = [[a] for a in answers]
+    elif n == 1:
+        groups = [answers]  # a loop: one command, an answer per pass
+    else:
+        # one send plus a loop, or an answer that went to a file: the ids
+        # cannot be given to a row. All ok and no answer short: every one arrived.
+        ids = list(dict.fromkeys(i for ok, mids, _ in answers if ok for i in mids))
+        arrived = len(answers) > n and all(a[0] for a in answers)
+        return [("sent" if arrived else "unproven",
+                 f"{n} send commands in this call and {len(answers)} answer(s) in its result, "
+                 f"not paired: {_tg_ids(ids)}")] * n
+    rows = []
+    for group in groups:
+        bad = [a for a in group if not a[0]]
+        if len(bad) < len(group):
+            note = _tg_ids(list(dict.fromkeys(i for ok, mids, _ in group if ok for i in mids)))
+            if bad:
+                note += f'  ({len(bad)} of {len(group)} answers FAILED: "{_excerpt(bad[0][2])}")'
+            rows.append(("sent", note))
+        else:
+            rows.append(("failed", f'Telegram said: "{_excerpt(bad[0][2]) or "ok false"}"'))
+    return rows
 
 
 # ---- transcripts ----------------------------------------------------------
@@ -1881,7 +2432,7 @@ def scan_transcripts(paths):
                         order.append(cid)
                     if kind == "item.completed":
                         results[cid] = {"codex_item": item}
-    written, writes, failures = {}, [], 0
+    written, writes, telegram, failures = {}, [], [], 0
     for seq, cid in enumerate(order):
         c = calls[cid]
         inp = c["input"] if isinstance(c["input"], dict) else {}
@@ -1893,18 +2444,32 @@ def scan_transcripts(paths):
         if c["name"] in ("Edit", "MultiEdit"):
             _apply_edit(inp, written)
             continue
+        hit = None
         try:
             hit = classify_call(c["name"], inp, written)
         except Exception:
             failures += 1
-            continue
         if hit:
             test = len(hit) > 2 and bool(hit[2])
             writes.append({"id": cid, "seq": seq, "tool": hit[0], "test": test,
                            "detail": one_line(("(test file) " if test else "") + hit[1]),
                            "outcome": _outcome(results.get(cid)), "epoch": _epoch(c["ts"])})
-    return {"writes": writes, "scanned": len(order), "recognised": recognised or bool(order),
-            "unclassified": failures}
+        if c["name"] != "Bash":
+            continue
+        # after classify_call: it records the files this command's heredocs wrote
+        try:
+            sends = telegram_sends(inp.get("command"), written)
+            rows = _tg_rows(sends, results.get(cid)) if sends else []
+        except Exception:
+            failures += 1
+            continue
+        for k, ((method, fields, script, _weak), outcome, note) in enumerate(rows):
+            detail = "  ".join(x for x in (note, _tg_what(fields),
+                                           f"(in {one_line(script, 80)})" if script else "") if x)
+            telegram.append({"id": cid, "seq": seq, "idx": k, "method": method, "outcome": outcome,
+                             "detail": detail, "epoch": _epoch(c["ts"])})
+    return {"writes": writes, "telegram": telegram, "scanned": len(order),
+            "recognised": recognised or bool(order), "unclassified": failures}
 
 
 def _session_id(log):
@@ -1954,7 +2519,7 @@ def worker_writes(log):
 _OUTCOME_LABEL = {"unknown": "UNKNOWN", "ok": "ok", "error": "error"}
 
 
-def format_writes(scan, partial=False):
+def _format_production(scan, partial=False):
     """The PRODUCTION WRITES block as lines: header flush left, rows indented 2."""
     tag = " (PARTIAL VIEW, worker STILL RUNNING)" if partial else ""
     if scan is None:
@@ -1999,6 +2564,59 @@ def format_writes(scan, partial=False):
         out.append("  (an error on a multi-step Bash command does not prove its write step failed)")
     out.append("  -> Read the live row, audit log or git state before saying nothing reached production.")
     return out
+
+
+TG_TITLE = "TELEGRAM SENDS TO THE OWNER"
+_TG_LABEL = {"unknown": "UNKNOWN", "sent": "sent", "failed": "FAILED", "unproven": "unproven"}
+
+
+def delivered_sends(scan):
+    """The Telegram sends that reached the owner or may have: all but the
+    ones Telegram refused."""
+    return [t for t in (scan or {}).get("telegram") or [] if t["outcome"] != "failed"]
+
+
+def format_telegram(scan, partial=False):
+    """The TELEGRAM SENDS block as lines, shaped like PRODUCTION WRITES. A
+    resumed worker reads it as: the owner has these, do not send them again."""
+    tag = " (PARTIAL VIEW, worker STILL RUNNING)" if partial else ""
+    if scan is None or scan.get("failed") or not scan.get("recognised"):
+        return [f"{TG_TITLE}{tag}: NOT CHECKED, for the reason above -- look at the chat before "
+                "sending the owner anything again"]
+    sends = scan.get("telegram") or []
+    if not sends:
+        return [f"{TG_TITLE}{tag}: none seen (0 of {scan['scanned']} tool calls scanned)"]
+    n = len(sends)
+    out = [f"{TG_TITLE}{tag} ({n}): " + (
+        f"do NOT send {'this' if n == 1 else 'these'} again" if delivered_sends(scan)
+        else "all FAILED, nothing reached the owner")]
+    unknown = sum(1 for t in sends if t["outcome"] == "unknown")
+    if unknown and partial:
+        out.append(f"  (!! {unknown} send(s) have NO result yet: on a live worker that is the "
+                   "call it is inside right now)")
+    elif unknown:
+        out.append(f"  !! {unknown} send(s) have NO result: the worker died inside the call, so the "
+                   "message may or may not have arrived. Look at the chat before sending it again.")
+    for t in sorted(sends, key=lambda t: (t["outcome"] != "unknown", -(t["epoch"] or 0),
+                                          -t["seq"], t["idx"])):
+        when = (datetime.fromtimestamp(t["epoch"]).strftime("%H:%M:%S")
+                if t["epoch"] is not None else "--:--:--")
+        out.append(f"  {_TG_LABEL[t['outcome']]:<8} {when}  {t['method']:<15}  {t['detail']}".rstrip())
+    if any(t["outcome"] == "unproven" for t in sends):
+        out.append("  (unproven: the call ran, but its result does not show Telegram's answer. "
+                   "Look at the chat before sending it again.)")
+    if any(t["outcome"] == "failed" for t in sends) and delivered_sends(scan):
+        out.append("  (FAILED: Telegram refused it, so the owner does not have that one.)")
+    if delivered_sends(scan):
+        out.append("  -> The owner already has every message listed as sent. A resumed worker must "
+                   "not send it a second time.")
+    return out
+
+
+def format_writes(scan, partial=False):
+    """What a worker did that a relaunch would do again, as lines: the
+    PRODUCTION WRITES block, then the TELEGRAM SENDS block."""
+    return _format_production(scan, partial) + format_telegram(scan, partial)
 
 
 def resolve_run_log(ident, workers):
@@ -2063,8 +2681,8 @@ def main():
     ap.add_argument("--since", type=int, default=180, help="minutes to look back")
     ap.add_argument("--dump", metavar="RUN_ID", help="write a workflow run's result to /tmp")
     ap.add_argument("--report", metavar="LANE_OR_KEY", help="write a worker's full final report to /tmp")
-    ap.add_argument("--writes", metavar="RUN_ID", help="print one run's PRODUCTION WRITES (any age; "
-                    "runId, worker key, lane or run log path)")
+    ap.add_argument("--writes", metavar="RUN_ID", help="print one run's PRODUCTION WRITES and "
+                    "TELEGRAM SENDS (any age; runId, worker key, lane or run log path)")
     args = ap.parse_args()
     cutoff = time.time() - args.since * 60
 
@@ -2076,7 +2694,7 @@ def main():
         if not log:
             print(f"no run log for '{args.writes}'", file=sys.stderr)
             return 1
-        print(f"=== PRODUCTION WRITES: {log} ===")
+        print(f"=== PRODUCTION WRITES + TELEGRAM SENDS: {log} ===")
         for line in format_writes(worker_writes(log), partial=_live_log(log, workers)):
             print(line)
         return 0
@@ -2150,6 +2768,7 @@ def main():
 
     found_any = False
     writers = []  # (worker, scan) for every dead worker that wrote to a live system
+    senders = []  # (worker, scan) for every dead worker that sent the owner a Telegram message
 
     # ---- per-worker: sources 1, 2, 3 --------------------------------------
     print("WORKERS")
@@ -2248,6 +2867,10 @@ def main():
             # would run it again.
             found_any = True
             writers.append((w, scan))
+        if delivered_sends(scan):
+            # A message the owner already has: a from-scratch relaunch would send it again.
+            found_any = True
+            senders.append((w, scan))
 
     # ---- source 4: workflows + subagents ----------------------------------
     print("\nSOURCE 4 — WORKFLOW RUNS")
@@ -2306,6 +2929,15 @@ def main():
             outcomes = [x["outcome"] for x in scan["writes"]]
             print(f"  [{w['key']}]  {len(outcomes)} write(s): {outcomes.count('unknown')} UNKNOWN, "
                   f"{outcomes.count('ok')} ok, {outcomes.count('error')} error   "
+                  f"(python3 ~/.claude/scripts/bg-salvage.py --writes {run_id_of(w)})")
+    if senders:
+        print(f"{TG_TITLE} already made by these workers: do NOT send them again, a resumed "
+              "job that repeats one puts a duplicate in the owner's chat:")
+        for w, scan in senders:
+            outcomes = [x["outcome"] for x in scan["telegram"]]
+            print(f"  [{w['key']}]  {len(outcomes)} send(s): {outcomes.count('unknown')} UNKNOWN, "
+                  f"{outcomes.count('sent')} sent, {outcomes.count('unproven')} unproven, "
+                  f"{outcomes.count('failed')} FAILED   "
                   f"(python3 ~/.claude/scripts/bg-salvage.py --writes {run_id_of(w)})")
     if found_any:
         print("WORK SURVIVED. Do NOT re-run from scratch — read the sources above first:")

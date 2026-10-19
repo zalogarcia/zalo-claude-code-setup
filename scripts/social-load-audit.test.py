@@ -253,5 +253,70 @@ ok((os.path.getmtime(live), os.path.getsize(live)) == before, "the source Histor
 src = open(AUD).read()
 ok("mode=ro&immutable=1" in src and "copyfile" in src, "opens only a copy, read only")
 
+print("F  one page view that Chrome logs twice counts once")
+# The 2026-10-05 shape: Astra opened /in/<slug>, LinkedIn rewrote the address to /in/<slug>/
+# and Chrome logged a second row 0 to 1 s later, with no redirect bit and no from_visit.
+API_TYPED = 1 | 0x08000000 | 0x30000000  # TYPED, FROM_API, chain start and end
+SPA_LINK = 0 | 0x30000000                # LINK, chain start and end
+LI = "https://www.linkedin.com/in/"
+t0f = NOW - 7200
+
+
+def view(t, slug, first=API_TYPED):
+    return [(t, LI + slug, first, None, ""), (t + 1, LI + slug + "/", SPA_LINK, None, "")]
+
+
+def count(name, visits, ledger=(), key="browser", plat="linkedin", extra_sources=()):
+    path = os.path.join(T, name, "Default", "History")
+    make_history(path, visits)
+    r, out = au.run(args(), cfg, [("chrome:Default", path)] + list(extra_sources),
+                    list(ledger), NOW, platform_of, state, Sender())
+    return r["platforms"].get(plat, {}).get(key, 0), r, out
+
+
+five = [v for k in range(5) for v in view(t0f + k * 180, "person-%d" % k)]
+n, repf, textf = count("twin5", five)
+ok(n == 5, "5 profiles, each logged without and then with a trailing slash, count as 5",
+   str(n))
+ok(repf["platforms"]["linkedin"]["gaps_under_min"] == 0,
+   "the twin row is not a gap under the pacing floor",
+   str(repf["platforms"]["linkedin"]["gaps_under_min"]))
+ok("person-" not in textf and "person-" not in json.dumps(repf, default=str),
+   "no profile path in the output")
+n, _, _ = count("twin-again", five + [v for k in range(5)
+                                      for v in view(t0f + 2340 + k * 180, "person-%d" % k)])
+ok(n == 10, "the same 5 profiles opened again 39 minutes later count again: 10", str(n))
+n, _, _ = count("twin-soon", view(t0f, "a") + view(t0f + 12, "a"))
+ok(n == 2, "a second open of the same profile 11 s after the first view counts: 2", str(n))
+n, _, _ = count("reload", [(t0f, LI + "a/", SPA_LINK, None, ""),
+                           (t0f + 3, LI + "a/", 8 | 0x30000000, None, "")])
+ok(n == 2, "a reload 3 s later repeats the same address and still counts: 2", str(n))
+n, _, _ = count("twin-query", [(t0f, LI + "a?miniProfileUrn=urn%3Ali%3Ax", SPA_LINK, None, ""),
+                               (t0f, LI + "a/", SPA_LINK, None, "")])
+ok(n == 1, "a twin that also drops the query counts once", str(n))
+n, _, _ = count("twin-post", [
+    (t0f, "https://www.linkedin.com/posts/abc?utm_source=share", SPA_LINK, None, ""),
+    (t0f, "https://www.linkedin.com/posts/abc/?utm_source=share", SPA_LINK, None, "")])
+ok(n == 1, "a twin that keeps its query counts once", str(n))
+n, _, _ = count("twin-www", [(t0f, "https://linkedin.com/in/a", API_TYPED, None, ""),
+                             (t0f + 1, LI + "a/", SPA_LINK, None, "")])
+ok(n == 1, "a twin that also gains www. counts once", str(n))
+n, _, _ = count("two-people", [(t0f, LI + "a", API_TYPED, None, ""),
+                               (t0f + 1, LI + "b/", SPA_LINK, None, "")])
+ok(n == 2, "two different profiles 1 s apart count as 2", str(n))
+n, _, _ = count("two-ids", [
+    (t0f, "https://www.facebook.com/profile.php?id=1", SPA_LINK, None, ""),
+    (t0f + 1, "https://www.facebook.com/profile.php?id=2", SPA_LINK, None, "")], plat="facebook")
+ok(n == 2, "one path with two different queries 1 s apart is two pages: 2", str(n))
+other = os.path.join(T, "twin-other", "Default", "History")
+make_history(other, [(t0f + 1, LI + "a/", SPA_LINK, None, "")])
+n, _, _ = count("twin-profiles", [(t0f, LI + "a", API_TYPED, None, "")],
+                extra_sources=[("playwright", other)])
+ok(n == 2, "the same profile in two browser profiles 1 s apart is two loads: 2", str(n))
+astra = [{"ts": t0f + k * 180 - 2, "platform": "linkedin", "route": "local", "actor": "astra",
+          "via": "cli"} for k in range(5)]
+n, _, _ = count("twin-gated", five, ledger=astra, key="machine")
+ok(n == 5, "5 gated Astra profile views (gate row, visit and twin row) count as 5", str(n))
+
 print("\n%d passed, %d failed" % (PASS, FAIL))
 sys.exit(1 if FAIL else 0)

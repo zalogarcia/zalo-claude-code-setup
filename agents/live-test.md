@@ -119,6 +119,8 @@ For each test:
 - Don't test things unrelated to the recent changes unless they look broken.
 - Keep it fast — this is a smoke test, not a full QA suite. Target 2-5 minutes.
 - If Playwright can't reach the URL, report it immediately. Don't waste time retrying.
+- A signed in check runs in a browser context of its own (a Playwright script through Bash with a fresh `browser.newContext()`), never by signing in inside the Playwright MCP browser: its profile is shared and kept between sessions, so a session left there signs in every later run. Never clean up with the app's Sign out button or a sign out call; it can end every session of that account.
+- Before you open a production origin in the MCP browser, know whether its profile is signed in there, because a page load alone writes as that user (a token refresh, a profile upsert, seen marks). Your tools cannot read the profile's storage: rely on your dispatch saying the origin is signed out (`~/.claude/scripts/pw-profile-auth-check.js.txt` is the dispatcher's check); without that, make one load, and if it shows an account instead of the sign in screen, stop, load nothing more there and report it first.
 
 ## The Skeptic Pass (answer in your report — these questions caught every historical overclaim)
 

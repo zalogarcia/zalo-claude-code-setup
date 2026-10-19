@@ -98,7 +98,7 @@ logs/
 
 # private operational data, never for the public mirror (personal details, tenant ids, briefs)
 rail2-otp/
-muneer-triage/
+/*-triage/
 clarity-pulls/
 token-canary-evidence/
 queued-briefs/

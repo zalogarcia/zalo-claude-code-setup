@@ -12,11 +12,20 @@ Usage:
   python3 session-manifest.py --days 7 --cap 80 [--exclude <session-id>]
                               [--out <path>] [--projects <dir>] [--now YYYY-MM-DD]
                               [--seed <string>] [--census-share 0.5]
+                              [--usage-dir <dir>] [--history-only]
 
 Writes the full unabridged manifest to --out (default
 ~/.claude/usage-data/manifest-<days>d-<generated_on>.json) and prints ONE line of
 JSON to stdout: counts, the selected sample, the sampling record, and the ids it
 did not select. Nothing is ever dropped without being counted.
+
+It also reports the run history from --usage-dir (default: the --out directory):
+previous_runs (one record per earlier manifest, with whether that run left a
+facets file and a report), missing_runs (manifest but no facets file: a week
+that died before synthesis) and gap_days (days between the previous window's
+end and this window's start, which no manifest covers), and appends one
+{phase: "manifest", ok} line to run-status-<generated_on>.jsonl there.
+--history-only prints the history alone and writes nothing.
 """
 
 import argparse
@@ -467,6 +476,75 @@ def cluster_trivial(trivial, seed):
     return to_gist, clusters
 
 
+MANIFEST_NAME_RE = re.compile(r"^manifest-(\d+)d-(\d{4}-\d{2}-\d{2})\.json$")
+
+
+def run_history(usage_dir, generated_on, window_start):
+    """What the earlier runs left behind, so a dead week is said out loud.
+
+    2026-10-13 P1: the 10-04 run wrote manifest-7d-2026-10-04.json and nothing
+    else (no facets file, no report), and nothing told the next run a week was
+    missing. Each earlier manifest is one previous run; a manifest with no
+    fable-facets-*<date>.json beside it is a run that died before synthesis.
+    gap_days is the stretch between the previous window's end (as that manifest
+    records it) and this window's start: sessions active only there are in no
+    manifest (10-04 to 10-06 in that week).
+    """
+    try:
+        names = sorted(os.listdir(usage_dir))
+    except OSError:
+        names = []
+    by_day = {}
+    for n in names:
+        m = MANIFEST_NAME_RE.match(n)
+        if m and m.group(2) < generated_on:
+            by_day.setdefault(m.group(2), []).append(n)
+
+    def has(prefix, day, suffix):
+        return any(x.startswith(prefix) and x.endswith(day + suffix) for x in names)
+
+    previous = [{
+        "date": day,
+        "manifest": True,
+        "facets": has("fable-facets-", day, ".json"),
+        "report": has("report-fable-", day, ".html"),
+    } for day in sorted(by_day)]
+    previous_end = ""
+    gap = 0
+    if previous:
+        latest = previous[-1]["date"]
+        ends = []
+        for n in by_day[latest]:
+            try:
+                with open(os.path.join(usage_dir, n)) as fh:
+                    ends.append(str(json.load(fh).get("window_end") or latest))
+            except (OSError, ValueError, AttributeError):
+                ends.append(latest)
+        previous_end = max(ends)
+        try:
+            gap = max(0, (datetime.strptime(window_start, "%Y-%m-%d")
+                          - datetime.strptime(previous_end, "%Y-%m-%d")).days)
+        except ValueError:
+            gap = 0
+    return {
+        "previous_runs": previous,
+        "missing_runs": [p["date"] for p in previous if not p["facets"]],
+        "gap_days": gap,
+        "previous_window_end": previous_end,
+    }
+
+
+def append_status(path, rec):
+    """One line per phase, so a run that dies still leaves a record."""
+    rec = dict({"at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}, **rec)
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "a") as fh:
+            fh.write(json.dumps(rec) + "\n")
+    except OSError as e:
+        sys.stderr.write("session-manifest: could not append the run status to %s: %s\n" % (path, e))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--days", type=int, default=7)
@@ -478,15 +556,46 @@ def main():
     ap.add_argument("--seed", default="")
     ap.add_argument("--census-share", type=float, default=0.5)
     ap.add_argument("--summary-out", default="")
+    # Where earlier manifests, facets files and run-status lines live. Defaults
+    # to the directory the manifest is written to (~/.claude/usage-data).
+    ap.add_argument("--usage-dir", default="")
+    # Print only the run history and write nothing: no scan, no manifest, no
+    # status line. Safe against the real usage-data dir.
+    ap.add_argument("--history-only", action="store_true")
     a = ap.parse_args()
 
-    now_ts = time.time()
     generated_on = a.now or date.today().strftime("%Y-%m-%d")
     window_end = generated_on
     window_start = (datetime.strptime(generated_on, "%Y-%m-%d").date()
                     - timedelta(days=a.days)).strftime("%Y-%m-%d")
     seed = a.seed or generated_on
+    out_path = a.out or os.path.join(
+        HOME, ".claude", "usage-data",
+        "manifest-%dd-%s.json" % (a.days, generated_on),
+    )
+    usage_dir = a.usage_dir or os.path.dirname(os.path.abspath(out_path))
+    history = run_history(usage_dir, generated_on, window_start)
+    if a.history_only:
+        print(json.dumps(dict({"generated_on": generated_on, "window_start": window_start,
+                               "window_end": window_end, "usage_dir": usage_dir}, **history)))
+        return 0
 
+    status_file = os.path.join(usage_dir, "run-status-%s.jsonl" % generated_on)
+    try:
+        code = build(a, generated_on, window_start, window_end, seed, out_path, history)
+    except Exception as e:
+        append_status(status_file, {"phase": "manifest", "ok": False,
+                                    "error_class": type(e).__name__, "error_detail": str(e)[:80]})
+        raise
+    append_status(status_file, dict(
+        {"phase": "manifest", "ok": code == 0, "manifest_path": out_path,
+         "missing_runs": history["missing_runs"], "gap_days": history["gap_days"]},
+        **({} if code == 0 else {"error_class": "sampling_self_check_failed"})))
+    return code
+
+
+def build(a, generated_on, window_start, window_end, seed, out_path, history):
+    now_ts = time.time()
     cutoff = now_ts - a.days * 86400
     candidates = []
     root = a.projects
@@ -549,10 +658,6 @@ def main():
         "trivial_clusters": clusters,
         "sampling": sampling,
     }
-    out_path = a.out or os.path.join(
-        HOME, ".claude", "usage-data",
-        "manifest-%dd-%s.json" % (a.days, generated_on),
-    )
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
     with open(out_path, "w") as fh:
         json.dump(full, fh)
@@ -594,6 +699,11 @@ def main():
         ],
         "sampling": sampling,
         "scan_seconds": round(time.time() - now_ts, 1),
+        # Earlier runs: a manifest with no facets file is a week that died.
+        "previous_runs": history["previous_runs"],
+        "missing_runs": history["missing_runs"],
+        "gap_days": history["gap_days"],
+        "previous_window_end": history["previous_window_end"],
     }
     # Checked on what was read back off the file, the same way the counts are.
     errors = check_sampling(sampling, summary["selected"])

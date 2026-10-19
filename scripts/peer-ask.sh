@@ -106,11 +106,22 @@ capture() { t capture-pane -t "$SESSION:" -p -J -S -80 2>/dev/null | perl -CSD -
 # literal also heads a passive banner Codex prints on every start while an update
 # is dismissed but not installed (one string in the binary serves both), and
 # matching it would refuse every ping until the upgrade.
+# The rate limit model switch picker (Codex 0.162.1, rate-limit-switch-prompt)
+# was missing until 2026-10-13: the 06:00 outreach ping's Enter most likely
+# picked "switch to gpt-6-luna" in it, a choice the 03:45 run had left to Zalo.
+# Its option descriptions are listed as "any": its selected row starts with the
+# composer glyph, so "below" would miss the title above it.
 BLOCKING_PROMPTS='hooks need review	any	the Codex hooks review prompt
 Press t to trust	any	the Codex hooks review prompt
 Update now (runs	any	the Codex update prompt
 Skip until next version	any	the Codex update prompt
 Update now	below	the Codex update prompt
+Uses fewer credits for upcoming turns	any	the Codex rate limit model switch prompt
+Hide future rate limit reminders	any	the Codex rate limit model switch prompt
+Keep current model (never show again)	any	the Codex rate limit model switch prompt
+Approaching rate limits	below	the Codex rate limit model switch prompt
+Request a limit increase from your owner	any	the Codex usage limit prompt
+Ask your workspace owner to add more	any	the Codex out of credits prompt
 Press enter to	below	a "Press enter to" prompt'
 TAB="$(printf '\t')"
 BLOCK_LIT=""; BLOCK_LABEL=""; BLOCK_LINE=""

@@ -1,6 +1,7 @@
 #!/bin/bash
 # linear.sh status <ISSUE-ID> "<State name>" | comment <ISSUE-ID> "<text>" | list [project]
 #           | create <project> "<title>" <description-file> [state]
+#           | gql <query-file|-> [variables-json-file]
 #
 # Zalo's Linear content board: one team, projects "Whiteboard YouTube" and "Reels",
 # one issue per video. Team key: LINEAR_TEAM_KEY, else ~/.config/linear/team-key.
@@ -15,6 +16,11 @@
 #                                  new team issue in the project matching the
 #                                  substring, markdown description read from a
 #                                  file, state by name (default: team default)
+#   gql     query.graphql [vars.json]
+#                                  one raw GraphQL request for other scripts
+#                                  (goals-update.mjs): query from a file or "-"
+#                                  for stdin, variables from a JSON file; prints
+#                                  the response body. The key stays in here.
 #
 # The personal API key lives ONLY in ~/.config/linear/api-key (mode 600). It is
 # read into a variable and handed to curl through a process substitution config
@@ -28,7 +34,7 @@ API="https://api.linear.app/graphql"
 TEAM_KEY=${LINEAR_TEAM_KEY:-$(tr -d '[:space:]' 2>/dev/null < "$TEAM_FILE")}
 
 die() { echo "linear.sh: $*" >&2; exit "${2:-1}"; }
-usage() { sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 need_team() { [ -n "$TEAM_KEY" ] || die "no team key: set LINEAR_TEAM_KEY or write it to $TEAM_FILE" 2; }
 
 # gql <query> [variables-json]: prints the response body, or exits 1 on any error.
@@ -131,6 +137,25 @@ cmd_create() {
   printf '%s' "$r" | jq -r '.data.issueCreate.issue | "\(.identifier)\t\(.state.name)\t\(.project.name)\t\(.url)"'
 }
 
+cmd_gql() {
+  [ $# -ge 1 ] && [ $# -le 2 ] || usage
+  local q vars='{}' r
+  if [ "$1" = "-" ]; then
+    q=$(cat)
+  else
+    [ -r "$1" ] || die "no query file at $1" 2
+    q=$(cat "$1")
+  fi
+  [ -n "$q" ] || die "empty query" 2
+  if [ $# -eq 2 ]; then
+    [ -r "$2" ] || die "no variables file at $2" 2
+    vars=$(cat "$2")
+    printf '%s' "$vars" | jq -e 'type == "object"' >/dev/null 2>&1 || die "variables file is not a JSON object" 2
+  fi
+  r=$(gql "$q" "$vars") || exit 1
+  printf '%s\n' "$r"
+}
+
 [ $# -ge 1 ] || usage
 sub=$1; shift
 case "$sub" in
@@ -138,5 +163,6 @@ case "$sub" in
   comment) cmd_comment "$@" ;;
   list)    cmd_list "$@" ;;
   create)  cmd_create "$@" ;;
+  gql)     cmd_gql "$@" ;;
   *)       usage ;;
 esac

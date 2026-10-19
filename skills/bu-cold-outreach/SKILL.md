@@ -1,6 +1,6 @@
 ---
 name: bu-cold-outreach
-description: Run Black Umbrella's own cold DM outreach. Triggers "run today's cold outreach", "cold DM batch", "outreach replies", "bu outreach", "approve the batch and send", "outreach report". Astra executes it in the codex-bare Codex session with Computer Use, sending from Zalo's real LinkedIn, Facebook and Instagram accounts in Chrome, to HVAC and plumbing owner operators countrywide (whatever metros prospects.csv holds; tranche 1 is twelve Sun Belt metros plus a nationwide LinkedIn rail). Enforces ONE message per prospect until that prospect replies (no bumps, no multi part first touch, LinkedIn connection requests with no note, all checked by the batch lint against pipeline.csv and sent-log.csv), the message's four beats with no pitch and no link, the per channel caps, the ramp, the pacing, the stop on warning rule, and the approval mode in config.md. Not the course outreach-operator skill, which is for CMAA members sending by hand.
+description: Run Black Umbrella's own cold DM outreach. Triggers "run today's cold outreach", "cold DM batch", "outreach replies", "bu outreach", "approve the batch and send", "outreach report". Astra executes it in the codex-bare Codex session with Computer Use, sending from Zalo's real LinkedIn, Facebook and Instagram accounts in Chrome, to HVAC and plumbing owner operators countrywide (whatever metros prospects.csv holds; tranche 1 is twelve Sun Belt metros plus a nationwide LinkedIn rail), and since 2026-10-06 on LinkedIn only to home service managers and owners active on LinkedIn in the last 30 days (the Apify hunt), on a dated ramp with acceptance gates. From 2026-10-22 (Zalo, 2026-10-16) LinkedIn is CONNECTIONS ONLY to offer owners (coaches, consultants, course and program creators who sell through sales calls or DMs, active by Ty's photo, headline and last post checks, tier O, prospects-offer-owners*.csv): note-less connection requests, 40 a day Monday to Friday 08:00 to 12:00 ET, at most 200 in 7 days, automatic stops, no LinkedIn message of any kind (Zalo DMs every accept by hand; a daily accept report lists them), and the home service ICP is RETIRED for new LinkedIn prospects. Enforces ONE message per prospect until that prospect replies (no bumps, no multi part first touch), the request first rule (a note-less friend request on Facebook and a note-less connection request on LinkedIn come first, and the one message goes only into the thread after the accept; open profile and InMail cold lanes retired 2026-10-04), all checked by the batch lint against pipeline.csv and sent-log.csv, the message's four beats with no pitch and no link, the per channel caps, the ramp, the pacing, the stop on warning rule, and the approval mode in config.md. Not the course outreach-operator skill, which is for CMAA members sending by hand.
 ---
 
 # Black Umbrella Cold Outreach
@@ -48,8 +48,317 @@ checked the history clears a batch to send; `--no-history` prints `COPY PASS` an
 Everything else that already worked stays inside that one message: no link, the Zalo
 voice, the per channel caps, the ramp, the pacing, stop on warning, and approval mode.
 
-The target is the owner operator of a 3 to 8 truck HVAC or plumbing company doing $1M to
-$3M, anywhere in the US. He is off the tools, spends on ads or is
+## Request first, message after the accept (Zalo, 2026-10-04)
+
+**Read this with the rule above. It outranks every older line below that offers a cold
+message to a stranger.**
+
+On 2026-10-04 Facebook stopped the batch after 3 cold messages ("You've reached the message
+request limit") and put Facebook on hold until 2026-10-11. Zalo's answer, verbatim: "Lets
+add the send friend request first rule then" and "Lets do the same with linkedin, lets send
+connection request without a note first".
+
+The rule:
+
+1. **Facebook: the friend request is THE first action, not an arm.** For every Facebook
+   prospect who is not already Zalo's Facebook friend, the only first action is a friend
+   request with no note (a `FRIEND` row). The one message goes only into the accepted
+   thread, after the accept, and becomes the `SENT` row then. A cold message request to a
+   non friend is retired from 2026-10-04. An owner who already shows as Zalo's friend before
+   any request skips the request: write `friend_request: already_friends` in the pipeline
+   notes and draft the one message.
+2. **Every tier on Facebook, not tier D only (follows from Zalo's rule, 2026-10-04).** The
+   tier D only restriction on friend requests protected tier A and C rows from an
+   unmeasured arm while a cold DM lane existed for them. With that lane gone, a tier A or C
+   row barred from the friend request would have no Facebook channel at all. Zalo reverses
+   this with one line in `config.md` ("friend requests tier D only again").
+3. **LinkedIn: a connection request with no note is THE first action.** The open profile
+   message lane (`<tier>-li-O1`) and the InMail lane (`<tier>-li-I1`) are retired as cold
+   first touches from 2026-10-04. Every LinkedIn prospect gets a note-less connection
+   request, and the one message goes into the thread after the accept, as P1 or P2. There
+   is no open profile check any more, and InMail credits for cold use are 0. The O1 and I1
+   rows sent before 2026-10-04 stay valid history: each is still that prospect's one
+   message.
+4. **What does not change.** ONE message per prospect until they reply. A prospect who
+   already got a message (the three sent on 2026-10-04 before the limit notice, and every
+   older `SENT` row) never gets a friend or connection request later. Stop on any
+   warning, the caps, the pacing, approval mode, and every action waits for Zalo's go. The
+   Facebook hold until 2026-10-11 in `config.md` bound friend requests too until
+   2026-10-05, when Zalo lifted it for friend requests only (the next section).
+
+**The mechanism is the lint.** From 2026-10-04 `scripts/note-lint.py` refuses an `O1` or
+`I1` entry, a Facebook message whose prospect has no `FRIEND` row in `sent-log.csv` with
+`friend_request: accepted YYYY-MM-DD` in the pipeline notes (or `friend_request:
+already_friends`), and a LinkedIn message whose prospect has no note-less `CONNECT` row with
+`connection_request: accepted YYYY-MM-DD` in the pipeline notes. Step 2b writes those two
+markers when a session sees the accept. Instagram is not touched by this rule.
+
+## Requests only restart (Zalo, 2026-10-05)
+
+**Read this with the two rules above.** On 2026-10-05 Zalo restarted the rail with requests
+only: "For the outreach, I think we can restart the outreach only for friend requests on
+Facebook, and then we can start with LinkedIn as well. connections as well, since we're
+doing connections without any messages, right? First."
+
+1. **A requests only batch is a normal batch.** Facebook friend requests with no note and
+   LinkedIn connection requests with no note, no message text anywhere. It is drafted,
+   linted, written to `batch-YYYY-MM-DD.md` and approved like any other batch, and it is the
+   whole of a day's batch whenever no accepted thread is owed its one message.
+2. **Every request is an entry in `notes.json`.** A friend request is `"kind": "friend"`:
+   channel facebook, an EMPTY text, the variant the accepted thread will carry. A connection
+   request is `"kind": "connect"`, as before. The lint holds a request to every history
+   refusal a message meets (already messaged, `SENT`, `COLD`, touches, replied, `DEAD`), and
+   to one of its own: never a second request of the same kind to a prospect whose first one
+   is already a `FRIEND` or note-less `CONNECT` row in `sent-log.csv`. A friend entry to an
+   owner the notes mark `friend_request: already_friends` is refused too, and so is an
+   empty `notes.json`. This closed `OPEN-GAPS.md` #10.
+3. **How a request is recorded, so the lint can read it on the day the message is owed.**
+   When the request goes out: one row in `sent-log.csv` with `stage` `FRIEND` or `CONNECT`
+   and the four message fields EMPTY, and `friend_request: pending YYYY-MM-DD` or
+   `connection_request: pending YYYY-MM-DD` in the pipeline `notes`; the pipeline row stays
+   `FOUND`, touches 0. When a session sees the accept (Step 2b): `friend_request: accepted
+   YYYY-MM-DD` or `connection_request: accepted YYYY-MM-DD` appended to the same `notes`.
+   The lint clears the one message only when it reads both: the request row, and the dated
+   accept as the LAST verdict in the notes.
+4. **A hold can be scoped to one action.** `config.md` holds a channel with `channel | cap N
+   or stopped | until | reason`. When the second field names an action (`messages stopped`,
+   `invitations cap 10`) the line binds that action only; a bare `stopped` or `cap N` binds
+   every action on the channel, requests included. Astra always writes a new hold in the
+   bare form. Only Zalo narrows one: on 2026-10-05 he narrowed the Facebook hold of
+   2026-10-04 to messages, so friend requests run at the number in `config.md` while no
+   Facebook message goes out, not even into an accepted thread, until the hold's date has
+   passed.
+5. **A hold stops sending, never reading.** Step 1 reads every active channel's inbox,
+   Message requests and Spam included, on a held channel too.
+6. **The numbers live in `config.md`**, not here: the friend request number per day and the
+   LinkedIn invitation ceiling. On LinkedIn there is no InMail, no open profile message and
+   no note; the ramp hold's tier D only rule for invitations was lifted by Zalo on 2026-10-06
+   for the active only rule, and the LinkedIn number is the ramp table's (next section).
+
+## The offer owner ICP on LinkedIn, CONNECTIONS ONLY, 40 a day (Zalo, 2026-10-16): ON from 2026-10-22
+
+**Read this first for anything on LinkedIn. From the date on the switch line in the working
+folder's `config.md` (2026-10-22) it outranks every older line in this file, in RUNBOOK.md and
+in `config.md` about who gets a LinkedIn request, how many go out, and what goes into a LinkedIn
+thread.**
+
+Zalo, Telegram, 2026-10-16 (ET). About 08:00: "Stop the outreach drafts, we are gonna change the
+outreach ICP". About 3:25 PM: "So for the ICP on LinkedIn, I want to target offer owners"; asked
+whether that meant agency owners or people who sell an offer, about 3:45 PM: "I mean who sell
+offers". About 6:00 PM, after seeing the three drafted first messages: "For the outreach you only
+need to do the connections, I will chat with them." About 6:10 PM: "We need to do 40 requests per
+day". About 6:15 PM (relayed by M): the ICP must include coaches and consultants, and they must
+be ACTIVE on LinkedIn per Ty Frankel's guide (`~/Documents/Claude Artifacts/2026-10-16-linkedin-dm-guide/guide.md`,
+"Step 0: how to connect").
+
+1. **Who is in.** People who sell their OWN offer, a program or a service, through sales calls
+   or DMs: coaches (business, executive, career, leadership, health, sales), consultants who
+   sell their own practice, course and program creators, mastermind and cohort owners. The
+   person IS the business: founder, owner, CEO, president, principal, or the coach or
+   consultant whose name the business carries. The company has 1 to 50 staff, a website of its
+   own, a US headquarters.
+2. **Who is out.** Agencies of every kind; recruiters and staffing; software and SaaS; anyone
+   who sells AI, automation, chatbots, appointment setting, lead generation or closing;
+   regulated or clinical practices (real estate, mortgage, insurance, financial advice,
+   therapy, psychology, law, medicine); schools, non profits, associations, gyms and studios,
+   retail and e-commerce; the home service trades (the RETIRED ICP); and employees.
+3. **Active, by Ty's three checks.** "He checks the photo, the headline and the last post or
+   comment." A request goes only to an offer row with (a) `li_photo: yes`, a real LinkedIn
+   profile photo (a framed "open to work" photo counts; LinkedIn's grey ghost does not), (b)
+   `li_headline_ok: yes`, a headline that says what they sell (not empty, not bare role words
+   like "Founder" or "Owner, CEO", not LinkedIn's default "Title at Company", not only their
+   name or their company's name), and (c) an `li_active` own post or comment dated 30 days or
+   less before the SEND day. The hunt writes all three and drops a profile that fails (a) or
+   (b). The 130 pilot and reserve rows of 2026-10-16 got (a) and (b) from the posts evidence on
+   disk (`li-active-hunt.py --ty-backfill`): 127 pass, 3 have no photo.
+4. **Connections only.** On LinkedIn Astra sends note-less connection requests to offer rows and
+   withdraws stale invitations (item 9). NOTHING else: no message of any kind (not a first
+   touch, not the message after the accept, not a follow up, not an open profile message, not
+   an InMail), to any row, offer or home service; no like, endorse or follow. Zalo DMs every
+   person who accepts, by hand. The three tier O drafts in `templates/messages.md` are not used.
+5. **Accepts are recorded, never drafted for.** Every session's Step 1 reads the LinkedIn
+   notifications and the invitation manager, and Step 2b writes `connection_request: accepted
+   YYYY-MM-DD` in the pipeline notes for each accept it sees (the date it saw it), and nothing
+   more. `scripts/accept-report.py` (schedule: the daily accept report) sends Zalo ONE Telegram
+   message a day with everyone who accepted since the last report: name, headline, company,
+   profile link, the opener fact from the hunt (their post, else their booking link, else their
+   offer) and the accept date. Nobody new, no message.
+6. **The number: the offer owner pace.** `config.md` carries
+   `linkedin_offer_pace: from 2026-10-22 | 40 a day | 200 in 7 days | weekdays only | <Zalo's words>`.
+   While the switch is on it REPLACES the ramp table, its gates and the 20 a day ceiling of the
+   section below: 40 requests a day, at most 200 in any 7 days (Ty's numbers; 200 a week is
+   LinkedIn's invitation limit by his account), Monday to Friday only. The lint holds it at 40
+   and 200 whatever the line says (`OFFER_CEILING`). Requests already in `sent-log.csv` count
+   first. `li-ramp-gate.py` decides nothing and writes nothing while the pace is in force.
+7. **The window.** Monday to Friday, 08:00 to 12:00 ET (Ty), with the 2 to 5 minute gap between
+   actions unchanged. Measured on the 66 LinkedIn requests of September and October, the median
+   gap is 4 minutes: 40 requests run about 08:00 to 10:40, and with 10 withdrawals first to
+   about 11:20. On a slow day (6 minutes a request, seen on 2026-10-06) the 50 actions run to
+   about 12:55, so the window STRETCHES TO 14:00 ET; the gap never shrinks to fit. Nothing goes
+   out before 08:00 ET; what is not sent by 14:00 ET is not sent that day (no carry over).
+8. **The automatic stops.** The lint computes them every time it runs, and any one makes the
+   number 0: (a) a LinkedIn warning event line or a `linkedin_ramp_stop:` line dated on or
+   after the pace's start (or after Zalo's latest `linkedin_ramp_restart:` line), wherever the
+   line sits in the file; (b) more than 400 pending invitations, estimated from the files
+   (`pending_estimate`); (c) fewer than 10 accepted of the latest 100 note-less requests aged 7
+   days or more (under 10 percent). On ANY LinkedIn warning, restriction, CAPTCHA or "invitation
+   limit" notice, Astra stops the day at once and writes the warning event line and the bare
+   hold line (the stop on warning rule). Each time a session reads the live Sent invitations
+   count (the withdrawals open that page), Astra writes `linkedin_pending_live: YYYY-MM-DD N` in
+   `config.md`, exactly that shape: the count in plain digits, no time, an optional `| note`
+   after it (anything else fails the lint, which stops the day until the line is fixed). The
+   lint uses the last such line of the newest day within the last 3 days in place of the file
+   estimate. It is NOT a stop line. (a) and a stop line clear only with Zalo's restart line. (b) clears by
+   itself once pending is 400 or under (the withdrawals lower it, and they go on under it). (c) freezes its own count while it
+   holds (no new request goes out), so it clears only as late accepts come in, or with Zalo's
+   restart line, which starts a new count from its date. A bare `stopped` hold, a warning or a
+   stop line also stops the withdrawals that day; (b) and (c) do not. The accept report tells
+   Zalo about each stop once per episode. A weekend is not a stop; a hold line still caps or
+   stops the number as before.
+9. **Withdrawals go first.** Each send day the batch starts with up to 10 `withdraw` entries,
+   sent before the day's first connection request, through the same session and the same gap:
+   the 41 September note invites first (rule d of the section below), then, from the switch,
+   any note-less request 21 days old or more that was never accepted or answered (the lint's
+   `STALE_DAYS`; old pending invitations count against LinkedIn's limits). The 39 home service
+   requests of 2026-10-05 to 2026-10-12 reach 21 days from 2026-10-26. 80 at 10 a day is about
+   9 sending days, 2026-10-22 to about 2026-11-03.
+10. **The send pass looks once more.** Before each request Astra opens the profile once (one
+    gated load) and reads the photo, the headline and the newest own post or comment with its
+    age. No real photo: write `li_photo: no`. An empty or generic headline: `li_headline_ok:
+    empty` or `generic`. The newest own post or comment older than 30 days on the send day:
+    `li_active: stale`. Each goes in the pipeline notes (the pipeline's mark wins over the
+    hunt's), and that row is SKIPPED, not sent; take the next row of the approved batch only if
+    Zalo approved spares, otherwise send fewer. Newer activity than the file shows: write
+    `li_active: YYYY-MM-DD <link>`. The lint run without `--date` on the send day (the send
+    gate, "Re lint immediately before the send pass") refuses every row whose `li_active` is
+    more than 30 days old that day, so a batch drafted the day before cannot carry a row that
+    went stale overnight.
+11. **The hunt keeps up.** The 03:45 block (weekdays, from 2026-10-22) runs the supply check and,
+    when it says HUNT DUE, ONE search slice of 4 pages (`li-active-hunt.py --icp offer
+    --next-slice`, `--cap-usd 2.5 --month-cap-usd 20`, the day cap set so a slice is never cut and
+    paid twice): about 26 usable rows for about 0.75 USD
+    on the pilot's numbers, so about 130 rows a week inside the 20 USD month cap, about 3 days of
+    40. 200 new prospects a week costs about 25 to 33 USD a month clean (up to about 42 at the
+    pilot's real spend with its tuning re runs); only Zalo raises the cap.
+12. **What did not change:** approval mode (a connections batch is drafted, linted and approved
+    by Zalo like any batch), the request first rule, the social pacing gate, the stop on warning
+    rule, the 30 day active rule. Facebook and Instagram: Zalo named LinkedIn only; no schedule
+    drafts for them until he names a Facebook ICP, and the session still reads every inbox.
+13. **In flight home service prospects.** 39 note-less requests pending (2026-10-05 to
+    2026-10-12), 0 accepted, the 41 September note invites in the withdrawal queue, 2 replies
+    ever and both answered by Zalo. An accept among them goes into the accept report, marked as
+    the old ICP; the rail sends it nothing.
+
+**The mechanism is the lint.** `scripts/note-lint.py` reads `prospects-offer-owners*.csv` beside
+`prospects.csv` and the `linkedin_icp:` and `linkedin_offer_pace:` lines. Before the switch it
+refuses every entry to an offer row. From the switch it refuses: any LinkedIn message to any row
+(`CONNECTIONS_ONLY`); any entry to an offer row except a note-less LinkedIn connect or the
+withdrawal of a stale one; a LinkedIn connect to a row that is not an offer row; a request over
+40 a day or 200 in 7 days, on a Saturday or Sunday, or under a stop (`pace_number`); an offer
+row without `li_photo: yes` and `li_headline_ok: yes` (`ty_failure`); an `li_active` older than
+30 days on the day linted. `scripts/accept-report.py` is the accept report and carries the stop
+notice. Their suites cover each rule (`note-lint.test.py`, `accept-report.test.py`,
+`li-active-hunt.test.py`, `li-ramp-gate.test.py`). The schedule texts are in `schedules/`.
+
+## LinkedIn: the ramp, the active only ICP, the hunt and the withdrawals (Zalo, 2026-10-06)
+
+**Read this with the three rules above. It outranks every older line below about the LinkedIn
+cap, the 80 a week, the ramp hold and the tier D only rule.**
+
+Zalo, Telegram, 2026-10-06 about 07:45 ET: "Find out how many requests we can send on
+linkedin? We need to ramp up. Also we need a better icp on linkedin that is actually going
+actively on linkedin, hvac and plumbers dont usually login as often". The research measured
+it: 0 of the 41 September note invites accepted after 22 to 28 days, 2 of 37 checked owners
+active on LinkedIn in 30 days, and no LinkedIn warning ever on this free account. He approved
+its five recommendations at about 08:05: "Ok go w recommendations".
+
+**1. The ramp is dated, in the working folder's `config.md`** (the `linkedin_ramp_step_N`
+lines). Connection requests per sending day:
+
+| Step | From | A day | In any 7 days | Gate |
+| --- | --- | --- | --- | --- |
+| 0 | 2026-10-05 | 5 | 35 | none |
+| 1 | Tue 2026-10-13 | 10 | 50 | none, Zalo's word |
+| 2 | about 2026-10-27 | 15 | 75 | 4 or more of the FIRST 20 active invites accepted at 14 days (20 percent) |
+| 3 | about 2026-11-10 | 20 | 100 | 6 or more of the LATEST 20 active invites aged 14 days accepted (30 percent), after step 2 |
+
+20 a day and 100 in 7 days is this account's ceiling. A step with a gate is in force only once
+its `linkedin_ramp_step_N_decision` line reads `applied YYYY-MM-DD`.
+
+**2. The measurement, so a session decides a step by itself.** An ACTIVE invite is a note-less
+`CONNECT` row sent on or after 2026-10-06 to a prospect whose notes carry a dated `li_active`
+within the 30 days before the send. It is accepted when the pipeline notes read
+`connection_request: accepted YYYY-MM-DD` (Step 2b writes it from the invitation manager or
+the thread) or the stage shows the accept (SENT or COLD after the one message, or a reply). It
+counts once it is 14 days old; under 20 aged active invites the gate is not readable and
+nothing is decided. `scripts/li-ramp-gate.py` does the counting. In Step 0 of every session
+run `python3 ~/.claude/skills/bu-cold-outreach/scripts/li-ramp-gate.py --apply` and print its
+verdict line in the session header. It writes only when there is a decision: `applied` or
+`refused` with the numbers for a due step whose decision reads `pending`, the dated
+`linkedin_ramp_stop` line for a stop rule that fired; at step 2 it takes the `linkedin |
+invitations cap 10` hold line off (that hold's condition was a measured accept number); and it
+logs one dated line under "LinkedIn ramp decisions" in `learnings.md`. A refused step stays
+refused until Zalo sets it back to `pending`. M runs the same script read only on 2026-10-27
+and 2026-11-10 (bridge schedules) and reports the numbers to Zalo.
+
+**3. Stop rules, at every step.** Any LinkedIn warning event, acceptance under 10 percent (0 or
+1) on the latest 20 active invites aged 14 days, or more than 300 pending invitations stops the
+ramp and drops it to step 0, 5 a day and 35 in 7 days, from that day. The lint reads the
+warning events and the file estimate of pending itself, and `li-ramp-gate.py --apply` writes
+the dated stop line. Pending is the live count on the Sent invitations page whenever a session
+has that page open (pass it as `--pending-live N`), else the file estimate. The stop holds
+until Zalo writes `linkedin_ramp_restart: YYYY-MM-DD`; Astra never writes that line. A
+warning also writes the usual bare 7 day hold (Sending rules), which makes the number 0 while
+it runs.
+
+**4. Active in 30 days only, every tier.** A LinkedIn connection request goes only to a person
+with their own post or comment on LinkedIn in the last 30 days: `li_active: YYYY-MM-DD <post
+link>` in the prospects.csv notes (the hunt writes it) or the pipeline notes (the pipeline
+marker wins). The send pass checks the profile's Activity card on its one load (Step 3). The
+tier D only rule is retired on LinkedIn. With no active prospect left, send fewer; never an
+inactive one.
+
+**5. The ICP. RETIRED 2026-10-16 for new LinkedIn prospects from the day the `linkedin_icp:
+offer` line is in `config.md` (Zalo: "I mean who sell offers"; the section above). Kept as
+written for the in flight rows and the history.** Primary (`li_icp: primary`): general managers, operations managers, call
+center or CSR managers, marketing managers and owners at residential home service companies
+(HVAC, plumbing, electrical, roofing) with 20 to 200 staff, anywhere in the US. Backup
+(`li_icp: backup`): marketing and AI agencies that serve home service companies and could
+resell Delta through Operator Base Elite, used only when fewer than 10 active primary
+prospects are left unsent for the next day. The backup departs from the "business owners"
+audience lock of 2026-08-07 (agency owners and the CMAA offer, not BU's done for you), and its
+one message needs its own copy, approved by Zalo, before the first accepted agency is owed one.
+
+**6. The hunt is Apify, not page loads** (`hunting-playbook.md` Step 2L,
+`scripts/li-active-hunt.py`): LinkedIn profile search with LinkedIn's own "posted in the last
+30 days" filter, the person's newest own post as the evidence, the company page for website
+and headcount. Every actor run goes through the social pacing gate (route remote) and starts
+with Apify's own spend limit set to its worst case, under the hunt's `--cap-usd` and
+`--month-cap-usd`. It loads no LinkedIn page on Zalo's account, appends rows to prospects.csv
+and never edits one. Not Sales Navigator.
+
+**7. The 41 September note invites are withdrawn from 2026-10-14**, at most 10 a day, as
+`"kind": "withdraw"` entries in the day's batch, approved with it and typed in Astra's normal
+session: one gated load of the Sent invitations page, Withdraw, confirm, then the 2 to 5
+minute pacing gap. Each is logged as a `WITHDRAW` row in `sent-log.csv` and
+`connection_request: withdrawn YYYY-MM-DD` in the pipeline notes; the row stays `COLD`.
+LinkedIn's own rules: a withdrawn person cannot be invited again for up to three weeks, and a
+withdrawal does not lift a restriction. Withdrawals do not count against the connection
+request number.
+
+**The mechanism is the lint.** From 2026-10-06 `scripts/note-lint.py` reads the ramp table,
+the decisions, the stop and restart lines, the LinkedIn hold lines and the LinkedIn warning
+events in `config.md`, and refuses: every LinkedIn connect entry above the number in force on
+the day it lints (that day's and the last 7 days' `CONNECT` rows count first), every connect
+entry with no `li_active` within 30 days, a backup entry while 10 or more active primary
+prospects are unsent, and a withdraw entry before 2026-10-14, past 10 a day, to anyone but a
+pending September note invite, or twice. A missing ramp table fails closed. Facebook and
+Instagram are not touched by this section.
+
+**RETIRED 2026-10-16 on LinkedIn (the offer owner section above); Facebook and Instagram wait
+on Zalo's word.** The target is the owner operator of a 3 to 8 truck HVAC or plumbing company doing $1M to
+$3M, anywhere in the US. On LinkedIn, since 2026-10-06, the target is the active primary ICP of
+the section above. He is off the tools, spends on ads or is
 hiring office help, and every after hours call that hits voicemail is a service call or an
 install he already paid to generate.
 
@@ -123,7 +432,9 @@ the ramp start date. Never assume `off`.
 
 **Gate 4, `prospects.csv` exists and has rows not already in `pipeline.csv`.** Fail means
 there is nothing to work: read replies, close out the day 7 rows, report, and say the seed
-list is exhausted. Never generate prospects and never modify `prospects.csv`.
+list is exhausted. Never generate prospects and never edit a row of `prospects.csv`; the one write
+to it is the LinkedIn active hunt appending new rows (`hunting-playbook.md` Step 2L, since
+2026-10-06).
 
 There is no demo gate, no booking gate and no VSL gate in this skill, because Astra does
 not touch that half of the funnel. `proof.md` is optional context and blocks nothing.
@@ -136,7 +447,7 @@ not touch that half of the funnel. `proof.md` is optional context and blocks not
 
 | File | Owner | What it is |
 | --- | --- | --- |
-| `prospects.csv` | produced elsewhere | the seed list. **Astra never modifies it.** Read only, always. |
+| `prospects.csv` | produced elsewhere, plus the LinkedIn active hunt | the seed list. **Astra never edits a row.** The one write is `scripts/li-active-hunt.py` appending new LinkedIn active rows (Step 2L, 2026-10-06). |
 | `pipeline.csv` | Astra | one row per prospect ever touched. The working state. |
 | `sent-log.csv` | Astra, append only | one row per message actually sent. The audit trail and the split test denominator. |
 | `batch-YYYY-MM-DD.md` | Astra | today's send list, with the finished messages and a status line each. |
@@ -175,6 +486,12 @@ file written with or without a space after each comma both work. Never read by p
   (hunting playbook, Step 1).
 - `qualified` and `drop_reason` are the seed list's own filter verdict. Only work rows
   where `qualified` is true.
+- **A LinkedIn active rail row (2026-10-06)** carries in `notes`: `li_active: YYYY-MM-DD <post
+  link>` (the person's newest own post, the evidence the lint checks against the 30 days),
+  `li_icp: primary` or `li_icp: backup`, `li_source:` and `headcount:`. Its `source_rail` is
+  `linkedin`, its `metro` is `LinkedIn active rail (US)`, `owner_name` and `owner_title` are
+  the person the request goes to even when the title is not owner, and `category` can also
+  be `electrical` or `roofing`. No column was added: the 38 column contract holds.
 
 ### `pipeline.csv`, the working state
 
@@ -182,9 +499,10 @@ file written with or without a space after each comma both work. Never read by p
 prospect_id,business_name,metro,tier,channel,profile_url,owner_name,stage,last_touch,next_due,angle,side_note,demo_link,demo_views_last,touches,notes
 ```
 
-`angle` is the variant id, `<tier>-<channel>-<phrasing>`, for example `A-li-P1`, or the lane
-id `<tier>-li-O1` (open profile message) or `<tier>-li-I1` (InMail) for the two delivered
-LinkedIn lanes added 2026-09-12. `touches` is how many messages Astra has sent to this row:
+`angle` is the variant id, `<tier>-<channel>-<phrasing>`, for example `A-li-P1`. Rows sent
+2026-09-12 to 2026-10-03 can also carry the lane id `<tier>-li-O1` (open profile message) or
+`<tier>-li-I1` (InMail); both lanes were retired as cold first touches on 2026-10-04 (Zalo)
+and those ids are history, never written on a new row. `touches` is how many messages Astra has sent to this row:
 0 before the one message, 1 after it, and never more from 2026-09-22 on (rows touched before
 then can read 2 or 3, which is history). `next_due` is empty on every Astra row: nothing is
 ever due, because nothing is ever sent twice. `demo_link` and `demo_views_last` are Zalo's
@@ -212,9 +530,11 @@ once a reply lands.
 `CONNECT` and `FRIEND` are not pipeline stages. They are values that appear only in the
 `stage` column of `sent-log.csv`: `CONNECT` marks a LinkedIn connection request and `FRIEND`
 a Facebook friend request (added 2026-09-12). Neither is a message, provided the connection
-request carries no note, which since 2026-09-22 it never does. A prospect whose request is
-pending stays at `FOUND` in the pipeline. A prospect whose connection request went out WITH
-a note before 2026-09-22 already had their one message and is `COLD`.
+request carries no note, which since 2026-09-22 it never does. Since 2026-10-04 one of them
+is the first action on its channel for every prospect (Zalo, the request first rule above).
+A prospect whose request is pending stays at `FOUND` in the pipeline. A prospect whose
+connection request went out WITH a note before 2026-09-22 already had their one message and
+is `COLD`.
 
 **What is due, by stage.** Astra's only row is the first one, and it sends nothing.
 Everything from `REPLIED` down belongs to Zalo, after a reply, and Astra never sends into it,
@@ -258,47 +578,59 @@ with newlines replaced by spaces and any comma quoted per CSV rules.
 `message_sha1`, `message_head`, `opener_type` and `message_text` EMPTY, because since
 2026-09-22 the request carries no note (option A) and nothing is typed. `variant` is the id
 the accepted thread will carry (`<tier>-li-P1` or `<tier>-li-P2`). Count the `CONNECT` rows
-from the last 7 days before sending any new request; they are the denominator for the 80 per
-week limit. The 41 `CONNECT` rows written before 2026-09-22 DO carry the note in
-`message_text`, and the lint reads each of them as that prospect's one message.
+from the last 7 days before sending any new request; they are the denominator for the 7 day
+number of the ramp step (80 a week until 2026-10-06). The 41 `CONNECT` rows written before 2026-09-22 DO carry the note in
+`message_text`, and the lint reads each of them as that prospect's one message. Since
+2026-10-04 the note-less `CONNECT` row is the only LinkedIn first action (Zalo), and the one
+message after it needs `connection_request: accepted YYYY-MM-DD` in the pipeline notes,
+which Step 2b writes when a session sees the accept; the lint reads that marker.
+
+**A withdrawn LinkedIn invitation gets a row too (added 2026-10-06, Zalo's plan).** `stage`
+`WITHDRAW`, `channel` `li`, the profile URL, and `message_sha1`, `message_head`, `variant`,
+`opener_type` and `message_text` empty. It is the record of the withdrawal of one of the 41
+September note invites, logged the moment the Withdraw is confirmed, with
+`connection_request: withdrawn YYYY-MM-DD` in the pipeline notes. It is not a message, not a
+request and not a touch, and it is a denominator nowhere; the lint counts it against the 10
+withdrawals a day and refuses a second withdrawal of the same person.
 
 **Facebook friend requests get a row too (added 2026-09-12 on Zalo's written yes).** A
-friend request carries no message and is not a cold first touch. Its row has `stage`
+friend request carries no message and is not a cold first touch. Since 2026-10-04 it is THE
+first action on Facebook for every prospect who is not already Zalo's friend, every tier
+(Zalo, the request first rule above). Its row has `stage`
 `FRIEND`, `channel` `fb`, the owner's PERSONAL profile URL, `variant` set to the id the
-accepted thread will carry (`D-fb-J1`, `D-fb-J2` or the control id), and `message_sha1`,
+accepted thread will carry (`D-fb-J1` or `D-fb-J2` on a tier D row in the J arm, otherwise
+the control id `<tier>-fb-P1` or `<tier>-fb-P2`), and `message_sha1`,
 `message_head`, `opener_type` and `message_text` empty, because nothing was typed. It counts
 for pacing like every action typed in these apps, against `facebook_friend_requests_per_day`
 in `config.md`, and against nothing else. It has its own accept gate: denominator is
 `FRIEND` rows aged 14 days, numerator is accepts. An accepted request turns the row into a
 deliverable: the one message (the J arm's single message or the control DM) goes into the
 accepted thread and lands in Chats, past the spam filter, and only then is it a `SENT` row
-and a cold first touch against the Facebook cap, on the day it is typed. A request pending 14 days is `NO_CHANNEL` on Facebook
+and a cold first touch against the Facebook cap, on the day it is typed. The lint lets that
+message through only when the pipeline notes carry `friend_request: accepted YYYY-MM-DD`
+(or `friend_request: already_friends`), which Step 2b writes. A request pending 14 days is `NO_CHANNEL` on Facebook
 unless another channel is open. Stop on the friend request warning exactly like the message
 warning. A `FRIEND` row is never a delivered message and is a denominator nowhere except its
 own accept gate.
 
-**Open profile messages and InMails are `SENT` rows (added 2026-09-12).** A LinkedIn message
-sent to an open profile, or by InMail, is a delivered first touch: `stage` `SENT`, `variant`
-`<tier>-li-O1` (open profile) or `<tier>-li-I1` (InMail), counted against the LinkedIn daily
-cap of 15 and never against the 80, in health check 1b's delivered denominator and never in
-1a's acceptance denominator. The one message for these rows is the control DM shape from
-`templates/messages.md`, the four beats in one bubble: the specific, the bridge, the what we
-do line and the dare; it carries the P1 or P2 line like every control message and the batch
-entry names which. The
-three LinkedIn lanes share the one cap of 15: `CONNECT` rows plus `O1` rows plus `I1` rows on
-a day never exceed 15. InMail is further capped by `inmail_credits_per_month` in `config.md`
-(2 a day and 5 in the calendar month until Zalo writes the number). An InMail also carries a
-subject line, which is part of the same one message, is not one of the four beats and is
-not linted: the business name or the opening fact, no pitch, no link.
+**Open profile messages and InMails: retired as cold first touches on 2026-10-04 (Zalo),
+history before that.** From 2026-09-12 to 2026-10-03 a LinkedIn message sent to an open
+profile, or by InMail, was a delivered first touch with no connection: `stage` `SENT`,
+`variant` `<tier>-li-O1` (open profile) or `<tier>-li-I1` (InMail), in the control DM shape,
+counted against the LinkedIn daily cap and never against the 80. Six such rows are in the
+log, all `O1` (five on 09-14 and 09-15, one on 09-22) and no `I1`. They stay what they were: each is that
+prospect's one message, each is a delivered message in health check 1b and LinkedIn gate 2,
+and none is ever in gate 1. From 2026-10-04 Astra never writes an `O1` or `I1` row again:
+every LinkedIn prospect gets a note-less connection request, and the one message follows
+the accept as P1 or P2. InMail credits for cold use are 0.
 
-The lint knows the two lane ids (closed 2026-09-12, the same day the gap was written):
-`scripts/note-lint.py` maps `O1` and `I1` to the pitch family, so a note for either lane is
-linted in `notes.json` under its OWN id, `<tier>-li-O1` or `<tier>-li-I1`, and every control
-check runs on the exact text about to be typed. The lint holds every LinkedIn text to 420
-characters (since 2026-09-22 there is no 300 character invitation note, so every LinkedIn
-text is a delivered DM), and it refuses either lane id on any channel but linkedin. The
-`sent-log.csv` `variant` and the pipeline `angle` carry the same lane id. The text linted and
-the text sent are the same string, checked by sha1 in the batch as usual.
+The lint still knows the two ids so the history reads: `scripts/note-lint.py` maps `O1` and
+`I1` to the pitch family and refuses either one on any channel but linkedin, and from
+2026-10-04 it refuses both outright, the way it refuses the retired `N1`, with a reason that
+names the connection request as the replacement. A note dated before 2026-10-04 (`--date`)
+is judged by the rules of its day. The lint holds every LinkedIn text to 420 characters
+(since 2026-09-22 there is no 300 character invitation note, so every LinkedIn text is the
+one message after an accept).
 
 **LinkedIn is a two gate funnel and each gate gets its own denominator (2026-09-12).** The
 rule:
@@ -308,14 +640,15 @@ rule:
   2026-09-22 the request carries no note, so it measures the profile and the channel, not
   copy; the 41 requests sent before then carried notes and are read as their own cohort.
 - **Gate 2, reply.** Denominator is delivered LinkedIn messages: accepted invitations that
-  received their one message, plus open profile messages and InMails (added 2026-09-12,
-  delivered on send). Numerator is human replies. This is the only LinkedIn number
-  comparable to a Facebook or Instagram reply rate.
+  received their one message, plus, as history, the open profile messages and InMails sent
+  2026-09-12 to 2026-10-03 (delivered on send; both lanes retired 2026-10-04). Numerator is
+  human replies. This is the only LinkedIn number comparable to a Facebook or Instagram
+  reply rate.
 
 A CONNECT row is never counted as a delivered message, and an accepted invitation with its
-one message sent is; so is an open profile message or an InMail, which is delivered on send
-and skips gate 1 entirely (it sits in gate 2's denominator and in check 1b, never in gate
-1). Report both gates side by side, always with their denominators, and
+one message sent is; so is a historical open profile message or InMail, which was delivered
+on send and skipped gate 1 entirely (it sits in gate 2's denominator and in check 1b, never
+in gate 1). Report both gates side by side, always with their denominators, and
 never blend them into one "reply rate". An invitation younger than 14 days belongs in
 neither denominator: it is pending, not failed.
 
@@ -347,10 +680,10 @@ each.
 **Two rows in the working log predate all of this and are corrected here, not rewritten,
 because the log is append only:**
 
-- `a5647b073a` (Abe, facebook, 2026-09-09) has TWO `SENT` rows, 10:45 and 11:20. They are the
+- `1a637e79cc` (an owner, facebook, 2026-09-09) has TWO `SENT` rows, 10:45 and 11:20. They are the
   two halves of one message. Under the 2026-09-22 rule the second half would never have
   been sent. One prospect, one send.
-- `f4e1c0f25e` (facebook, 2026-09-09 10:56) went to a business PAGE,
+- `98783bd15e` (facebook, 2026-09-09 10:56) went to a business PAGE,
   not the owner's profile. A page is not a channel, so it is excluded from every send count,
   every reply rate and the scoreboard. It stays in the file as the audit record of a rule
   violation, and an auto responder answered it, which is not a reply either.
@@ -372,12 +705,17 @@ printf '%s' "$MESSAGE" | shasum -a 1 | cut -d' ' -f1
 ## The daily loop
 
 **A "Research block only" session (the 03:45 run, added 2026-09-26) does not run this loop
-top down.** It reads `config.md` (a Facebook hold or a tripped health check recorded there
-means it researches nothing), `pipeline.csv` and the research ledgers, then runs only the
+top down.** It reads `config.md` (a Facebook hold that covers friend requests, or a tripped
+health check recorded there, means it researches nothing; a hold scoped to messages does
+not stop it, because the block feeds friend requests), `pipeline.csv` and the research
+ledgers, then runs only the
 research of Step 3 in the worklist order of `hunting-playbook.md` Step 2F.0, recovery list
 first, writing each verified owner at `FOUND` as it goes, and stops at 05:20 ET. It opens no
 inbox, runs no Step 1, 2 or 2b beyond the recovery list, drafts nothing, writes no batch and
-sends nothing. Its rules are `hunting-playbook.md` speed default 2.
+sends nothing. Its rules are `hunting-playbook.md` speed default 2. **Since 2026-10-06 it also
+runs the LinkedIn active hunt** (`hunting-playbook.md` Step 2L) when that step's supply check
+says the list is short; a Facebook hold does not stop that part, because the hunt loads no
+social page on Zalo's account.
 
 ### 0. Read, check, state
 
@@ -387,15 +725,22 @@ report. Run the health checks. Then state, in the first lines of output:
 - the mode (approval on or off),
 - **one line per ACTIVE channel**, because each channel has its own ramp:
   the channel, its ramp week, its ramp ceiling, its cap, any hold on it, and today's quota
-  after what already went out today; on LinkedIn the three lane numbers (invitations, open
-  profile messages, InMail) and on Facebook the friend request number beside the cold
-  quota. Show the arithmetic, do not just show the answer:
-  `LinkedIn: ramp week 1, cap 15 across three lanes, invitations held at 10, 3 invitations
-  and 1 open profile message sent today: invitations 7 left, open profile and InMail 4 left
-  (15 minus the 10 invitations planned minus 1 sent), InMail at most 2 today and 5 this
-  month while the credit count is unknown. Invitations 22 of 80 in the last 7 days.` and
-  `Facebook: ramp week 1, ceiling 10, cap 10, no hold, 0 sent today, 10 left. Friend
-  requests 10 a day, 0 sent today, 10 left.`
+  after what already went out today. Since 2026-10-04 (Zalo, the request first rule) the
+  first action number on LinkedIn is the invitation number alone, and on Facebook it is the
+  friend request number; beside each, print the messages owed into accepted threads. Show
+  the arithmetic, do not just show the answer:
+  `LinkedIn: ramp step 1 (10 a day, 50 in 7 days), 3 sent today: 7 left. 22 of 50 in the
+  last 7 days. Gate: nothing to decide today. Pending about 60. 1 accepted connection owed its
+  one message. Withdrawals 4 of 10 today. Open profile and InMail: retired 2026-10-04.` (since
+  2026-10-06 the LinkedIn numbers are the lint's and the gate line is `li-ramp-gate.py
+  --apply`'s, run first) and
+  `Facebook: ramp week 1, friend requests 10 a day, no hold, 0 sent today, 10 left.
+  Messages into accepted threads: ceiling 10, cap 10, 0 sent today, 10 left, 2 accepted
+  friends owed their one message.` (the cap is whatever the working folder's channel table
+  says; the live account's Facebook cap is 20 since 2026-09-18). Under a hold scoped to
+  messages the Facebook line prints both halves:
+  `Facebook: friend requests 5 a day, 0 sent today, 5 left. Messages: 0, hold "messages
+  stopped" until 2026-10-11.`
 - the day's total, as the SUM of those per channel numbers, and the inactive channels named
   as inactive so a missing rail is never silent,
 - any tripped health check, and which channel it halts.
@@ -509,12 +854,19 @@ For each `FOUND` row:
   `sent-log.csv`. **If the request carried a note** (every request before 2026-09-22 did),
   the note WAS the one message: the row is `COLD` (set it if it still reads `FOUND`), an
   accept gets nothing, and only a reply moves it (to `REPLIED`). **If it carried no note** (option A, 2026-09-22), check whether it
-  was accepted. Accepted with nothing said means the ONE message goes into today's batch,
+  was accepted. **From 2026-10-22 (CONNECTIONS ONLY, the offer owner section): an accept
+  means write `connection_request: accepted YYYY-MM-DD` in `notes` and NOTHING more; no
+  message is drafted, on any row; the daily accept report lists the person for Zalo to DM by
+  hand.** Before that date: accepted with nothing said means write `connection_request: accepted
+  YYYY-MM-DD` in `notes` (the lint refuses the one message until it reads that marker) and
+  the ONE message goes into today's batch,
   drafted and linted like any first touch: the control shape, P1 or P2 per the row's
   variant, from the research already in `notes`, re confirmed live the day it is drafted.
-  Accepted with a reply is REPLIED and goes to Zalo. Still pending after 14 days means set
-  `NO_CHANNEL` unless another active channel is open, in which case that channel takes the
-  one message instead (a note-less request is not a message, so this is still the first).
+  Accepted with a reply is REPLIED and goes to Zalo. Still pending: write
+  `connection_request: pending YYYY-MM-DD`. Still pending after 14 days means set
+  `NO_CHANNEL` unless another active channel is open, in which case that channel's own first
+  action goes out instead: on Facebook a friend request, never a cold message (Zalo,
+  2026-10-04; a note-less request is not a message, so this is still the first touch).
 
   **While the profile is open, record two things in `notes`, because they are what make a
   pending invitation interpretable instead of just silent:** `last_activity: YYYY-MM-DD`
@@ -532,9 +884,23 @@ For each `FOUND` row:
   accepted thread; on the day it is typed it is a `SENT` row and a cold first touch against
   the Facebook cap. Accepted with anything said, one word or one
   emoji, is REPLIED and the thread is Zalo's. Still pending after 14 days means set
-  `NO_CHANNEL` unless another active channel is open, in which case switch the channel and
-  redraft. Record `friend_request: pending|accepted YYYY-MM-DD` in `notes` so the accept
-  gate reads by send date.
+  `NO_CHANNEL` unless another active channel is open, in which case that channel's own first
+  action goes out: on LinkedIn a connection request with no note. Record `friend_request:
+  pending|accepted YYYY-MM-DD` in `notes` so the accept gate reads by send date; since
+  2026-10-04 the lint refuses the one message until the notes read `friend_request:
+  accepted` (or `friend_request: already_friends` for an owner who was Zalo's friend before
+  any request).
+
+- **An approved message that never went out, with no request yet (the 2026-10-04
+  leftovers).** From 2026-10-04 a Facebook row like this goes out as a friend request with
+  no note in a new batch, and a LinkedIn row as a connection request with no note; the
+  message Zalo already approved stays in `notes` and goes into the thread after the accept,
+  re confirmed and re linted that day. The request itself waits for that batch's go. On
+  2026-10-04 this covered eight approved Facebook rows and one held row, all `FOUND` (the
+  working folder's `config.md` names them and their order). Since 2026-10-05 they go first
+  among the friend requests, at the number in `config.md`: Zalo lifted the Facebook hold
+  for friend requests that day. A pipeline note on one of them that says the request waits
+  for the hold to end is superseded by `config.md`.
 
 - **A Facebook `J` row that went out as three bubbles before 2026-09-22.** It already had
   its one message (more than one, which is why the rule exists). It is `COLD` unless it
@@ -593,25 +959,28 @@ screenshots, one quoted owner search, Indeed never opened):
    Facebook number is filled, except as a row's last load after Facebook refused it
    (Step 2F.5). Research loaded nine LinkedIn profiles 2026-09-23 to 09-26; the eight
    whose Message button it clicked were all closed.
-   **On LinkedIn, check for an open profile before defaulting to the connection request
-   (added 2026-09-12).** On most profiles the Message button opens a paid Sales Navigator
-   prompt and the send is a connection request with NO note (option A, 2026-09-22), and
-   the one message follows the accept. But a LinkedIn Premium
-   member who has turned on Open Profile can be messaged free by anyone with no connection
-   request, no accept and no wait, and the message lands in their main inbox. The check is
-   one click during research: open the profile while not connected and see whether the
-   Message button opens a free composer or an upsell (on mobile the button reads InMail but
-   charges no credit). A free composer means the row is an open profile send, variant
-   `<tier>-li-O1`, which skips the accept gate entirely and gets the one message now, in
-   the control shape (the sent-log section above has the counting rules). Record `open_profile: yes|no` in the pipeline `notes` for EVERY LinkedIn row
-   touched, open or not, so the share of open profiles in this ICP is measured on every
-   row; between 5 and 40 percent of a general B2B list are open (Evaboot live export,
-   2025-11-25, 40 of 100), and for HVAC and plumbing owner operators expect the low end and
-   zero on some batches. A closed profile in tier A takes the InMail lane first
-   (`<tier>-li-I1`, inside the credit cap). While the ramp hold is on, an invitation goes to
-   tier D only (`config.md`, the LinkedIn ramp hold): a tier A or C row with a closed
-   profile takes InMail or Facebook, and if neither is open it is held in the research
-   ledger with the reason `tier reserved for delivered lanes` rather than invited.
+   **When the ceiling is above 0 and `config.md` still gives Facebook the research budget
+   first (the live folder since 2026-10-05), fill the Facebook number first, then the
+   LinkedIn number** from rows whose seed row already carries `owner_linkedin_url`, active
+   rows only (the LinkedIn section at the top): NO profile load in research, no Message click, and a
+   `"kind": "connect"` entry written from the seed row. Skip a row whose pipeline `notes`
+   carry `linkedin_headline: mismatch`. **The check that the headline names the company
+   moved to the send pass (2026-10-05)**, which opens the profile anyway to click Connect,
+   so each profile is opened once, not twice: that morning research opened 7 profiles from
+   08:01 to 08:24 to read the headline and the send pass opened 5 of them again from 08:51
+   to 09:06, and every view shows the prospect who looked and is a load on the account.
+   **On LinkedIn the first action is a connection request with NO note (Zalo, 2026-10-04:
+   "lets send connection request without a note first").** Every LinkedIn row gets the
+   note-less request, a `"kind": "connect"` entry and a `CONNECT` row, and the one message
+   follows the accept (Step 2b). The open profile check that ran from 2026-09-12 to
+   2026-10-03 is retired with its two lanes: research no longer clicks Message on a LinkedIn
+   profile, writes no `open_profile` note, and never sends an open profile message
+   (`<tier>-li-O1`) or an InMail (`<tier>-li-I1`); InMail credits for cold use are 0. Since
+   2026-10-06 an invitation goes only to a row active on LinkedIn in the last 30 days, any
+   tier (Zalo; the LinkedIn section at the top): the LinkedIn active rail rows (`li_icp:
+   primary`) first, newest post first, then any other row whose notes carry a dated
+   `li_active`; a row with none is not invited, and the backup tier only on its trigger. The
+   tier D only rule of the ramp hold is retired.
    No channel on any active platform means `NO_CHANNEL` in the pipeline and take the next
    row.
    **Facebook is a real rail from 2026-09-13, not the occasional one off it has been.** It
@@ -621,15 +990,20 @@ screenshots, one quoted owner search, Indeed never opened):
    seed file carries 1,481 business page URLs and zero owner personal URLs: budget it per
    Step 2F of `hunting-playbook.md`, and a row whose personal profile cannot be verified
    has no Facebook channel. A business page URL in a batch entry is a bug, not a fallback.
-   A resolved Facebook owner takes ONE of the two Facebook lanes on a given day, and the
-   batch entry says which: the cold DM (the one message now, a `SENT` row against the cap)
-   or the friend request (a `FRIEND` row now, against `facebook_friend_requests_per_day`;
-   the one message, the J arm's or the control DM, goes into the thread after the accept,
-   per Step 2b). Never both, and never the DM on one day and a friend request later: a
-   prospect who got the DM has had their message. Friend
-   requests are listed in the batch file under Facebook with a status line each and no
-   `notes.json` entry, because there is nothing to lint, and they wait for Zalo's go like
-   every other action. Miami rows go first on Facebook, for the delivery reason in
+   **A resolved Facebook owner gets a friend request with no note first, every tier (Zalo,
+   2026-10-04: "Lets add the send friend request first rule then").** That is the only
+   Facebook first action: a `FRIEND` row now, against `facebook_friend_requests_per_day`.
+   The one message, the J arm's on a tier D row or the control DM, goes into the thread
+   after the accept, per Step 2b, and the batch entry names which. A cold message request to
+   a non friend is retired from 2026-10-04; it is what hit the message request limit that
+   day. The one exception is an owner whose profile already shows him as Zalo's friend
+   before any request: write `friend_request: already_friends` in `notes` and draft the one
+   message now. Never a friend request after a message: a prospect who got a message has
+   had it, on every channel. Friend
+   requests are listed in the batch file under Facebook with a status line each and, since
+   2026-10-05, a `"kind": "friend"` entry in `notes.json` (an empty text and the variant the
+   accepted thread will carry), so the lint checks each one against the history, and they
+   wait for Zalo's go like every other action. Miami rows go first on Facebook, for the delivery reason in
    `config.md`.
 5. Write the finished message per `templates/messages.md`, every token filled. On the
    control the opener passes the paste test (if it could go to another company with the
@@ -645,8 +1019,11 @@ screenshots, one quoted owner search, Indeed never opened):
    goes in the batch header. Every entry in `notes.json` carries its `prospect_id`. A
    LinkedIn connection request is an entry with `"kind": "connect"` and an EMPTY text:
    there is no note to write, and the one message is drafted in the session that sees the
-   accept (Step 2b). Open profile and InMail rows carry the one message now, in the control
-   shape, inside the 420 character limit the lint applies to every LinkedIn text.
+   accept (Step 2b), inside the 420 character limit the lint applies to every LinkedIn
+   text. A Facebook friend request is an entry with `"kind": "friend"` and an EMPTY text
+   (2026-10-05). The one message into an accepted Facebook friend thread is drafted the
+   same way as the LinkedIn one, in the session that sees the accept. Since 2026-10-04 the lint refuses an open profile
+   or InMail entry and any Facebook or LinkedIn message whose accept is not recorded.
 6. Append the row to the research ledger: id, seconds, page loads, outcome. A verified row
    also goes into `pipeline.csv` at `FOUND` right then, not at the end of the session
    (`hunting-playbook.md` Step 6, 2026-09-26: a session that dies keeps what it verified).
@@ -656,8 +1033,7 @@ research, whichever comes first, and say which. One 45 minute budget covers the 
 research session, not 45 minutes per channel. Since 2026-09-12 a day may run two sessions,
 a research and resolution session and a send session, each with its own 45 minutes
 (`hunting-playbook.md`, Speed defaults, rule 2); the send session types and paces only, and
-every row it sends was drafted, linted and, on LinkedIn, checked for an open profile in the
-research session. Since 2026-09-26 a research block runs before dawn as well (fired 03:45
+every row it sends was drafted and linted in the research session. Since 2026-09-26 a research block runs before dawn as well (fired 03:45
 ET, researching until 05:20, about 85 minutes, research only, rows written at `FOUND`, same
 rule 2), so the 06:00 session's
 45 minutes are for the rows the block and Step 2b did not already supply. Report the real
@@ -688,6 +1064,40 @@ recorded personal profile, clicks Message, waits for the thread, and checks that
 for a prior bubble, a reply or a restriction ("You can't message this account", "can't
 access this chat yet"). Any of those makes the entry `PULLED` with the reason; otherwise it
 types, sends, logs and paces. The stall budget in Step 1 applies to the send pass too.
+**Since 2026-10-04 a Facebook message entry also reads the friend button on the profile
+before clicking Message** (Zalo, request first): Friends means the accept is real and the
+send goes on; Add Friend or Cancel Request means he is not Zalo's friend, whatever the notes
+say, so the entry is `PULLED, request not accepted` and nothing is typed. A LinkedIn message
+entry reads the connection degree the same way: 1st means send; Pending, Connect, or a
+composer that offers InMail or a free open profile message means `PULLED, request not
+accepted`. The lint checks the accept recorded in the notes; this checks the profile itself.
+**A friend request entry (the Facebook first action since 2026-10-04)** opens the recorded
+personal profile and reads the friend button before clicking anything: Add Friend means
+click it once, confirm the button now reads Cancel Request, log the `FRIEND` row and pace;
+Friends means he already is Zalo's friend, so pull the entry, write `friend_request:
+already_friends` in `notes` and draft the one message for the next batch; Cancel Request
+means a request is already pending, so pull it. It does not open Messenger. Since
+2026-10-05 each friend request is a `"kind": "friend"` entry in `notes.json`, so the re lint
+before the pass checks it against `sent-log.csv` and `pipeline.csv` (no outbound message,
+not `SENT` or `COLD`, touches 0, no reply, not `DEAD`, no `FRIEND` row already out); this
+closed `OPEN-GAPS.md` #10. A connection request entry opens the recorded profile ONCE and
+reads the headline and the current experience before clicking anything (since 2026-10-05
+this is the only load of that profile; research no longer opens it). If neither names the
+company the entry is `PULLED, headline does not name the company`: nothing is clicked,
+`linkedin_headline: mismatch YYYY-MM-DD` goes in the pipeline `notes` so research never
+drafts that row for LinkedIn again, and the row is not replaced that day. On the same load
+it reads the Activity card (since 2026-10-06): an own post or comment dated within 30 days
+(the card's "2d" or "3w" labels) lets it go on, and a newer one than the notes hold is written
+as `li_active: YYYY-MM-DD <post link>` in the pipeline notes; nothing within 30 days makes it
+`PULLED, not active in 30 days`, nothing is clicked, and `li_active: stale YYYY-MM-DD` goes in
+the pipeline notes, which the lint then refuses. Otherwise it clicks Connect, chooses send
+without a note, and logs the `CONNECT` row. A withdraw entry (from 2026-10-14) opens the Sent
+invitations page, finds that person, clicks Withdraw and confirms, checks the person is gone
+from the list, logs the `WITHDRAW` row, writes `connection_request: withdrawn YYYY-MM-DD` and
+paces; a person not on the list is `PULLED, not pending`, with `connection_request: not
+pending YYYY-MM-DD` in the notes. After either request the pipeline notes get
+`friend_request: pending YYYY-MM-DD` or `connection_request: pending YYYY-MM-DD` and the
+row stays `FOUND`.
 
 **Outside approval mode**, send down the list, and after every single send:
 
@@ -757,20 +1167,25 @@ proposing it sees.
 These protect accounts that cannot be replaced. A restricted LinkedIn account ends this
 rail; there is no second profile and no workaround.
 
-**Per channel daily caps.** LinkedIn 15 cold first touches a day across three lanes
-(invitations, open profile messages, InMail) and 80 connection requests a week (invitations
-only). Instagram 10 a day. Facebook Messenger 10 a day, plus a friend request number of its
-own (`facebook_friend_requests_per_day` in `config.md`, 10 in week 1) that is not a cold
-first touch. **35 a day maximum** with all three live, and there is no configuration that
-produces more cold first touches. Adding a channel is the only way to raise the ceiling.
+**Per channel daily caps.** LinkedIn: the ramp table's step in force, at most 20 connection
+requests a day and 100 in any 7 days (Zalo, 2026-10-06; it was 15 a day and 80 a week); since
+2026-10-04 every LinkedIn first touch is a note-less invitation, because the
+open profile and InMail lanes are retired (Zalo). Instagram 10 a day. Facebook Messenger 10
+messages a day, since 2026-10-04 all of them into accepted friend threads, plus a friend
+request number of its own (`facebook_friend_requests_per_day` in `config.md`: 10 in week 1
+by default, and whatever the live folder says, which restarted lower on 2026-10-05),
+which is the Facebook first action and not a cold first touch. **40 a day maximum** with all
+three live (35 until 2026-10-06), and there is no configuration that produces more cold first touches. Adding a
+channel is the only way to raise the ceiling.
 
 **A LinkedIn connection request IS a cold first touch and consumes a daily slot**
-(2026-09-12). It is also the denominator for the 80 per week limit, so it is counted twice,
+(2026-09-12). It is also the denominator for the 7 day number (80 a week until 2026-10-06), so it is
+counted twice,
 against two different budgets, and BOTH bind. There is no day on which LinkedIn actions exceed
 that channel's daily number.
-An open profile message or an InMail is a cold first touch against the same 15 and never
-against the 80; it has no accept gate, so the ramp hold, which binds invitations, does not
-reduce it (`config.md`, arithmetic step 6).
+From 2026-09-12 to 2026-10-03 an open profile message or an InMail was a cold first touch
+against the same 15 and never against the 80. Both lanes are retired from 2026-10-04 (Zalo),
+so the invitation number is the whole LinkedIn first touch number.
 
 **The ramp, one per channel (restructured 2026-09-12).** Each ACTIVE channel carries its
 own `ramp_start_date`, `ramp_week` and `daily_cold_ceiling` in `config.md`. Week 1 is 10
@@ -780,8 +1195,11 @@ warnings AND it has a measured delivery number: on LinkedIn, 20 CONNECT rows age
 so there is an acceptance rate; on Facebook and Instagram, 20 delivered owner DMs aged 7
 days so there is a reply rate. Zero warnings is a safety condition, not a funnel condition,
 and it is not enough on its own. On LinkedIn the ramp ceiling and its hold bind
-INVITATIONS; the open profile and InMail lanes run inside the channel cap of 15 minus the
-day's invitations (`config.md`, arithmetic step 6).
+INVITATIONS, which since 2026-10-04 are every LinkedIn first touch (the open profile and
+InMail lanes are retired, and with them the live `config.md` arithmetic step that gave them
+the rest of the cap). Since 2026-10-06 LinkedIn does not climb this ladder: it climbs the dated
+ramp table of the LinkedIn section at the top, gated on measured acceptance of active invites,
+and every stop drops it to step 0.
 
 **A start date in the FUTURE means no ramp and no sends on that channel until that date**
 (added 2026-09-12). `config.md` already says a missing or placeholder
@@ -802,10 +1220,11 @@ to week 1 and 10 a day, because that pattern is about how we are sending.
 raise it past the cap in the channel table. Today's number per channel is: zero if that
 channel's `ramp_start_date` is missing, a placeholder, or a date still in the future,
 otherwise the cap, reduced by an active hold, capped again by that channel's ramp ceiling,
-then on LinkedIn also capped by what is left of 80 invitations in the last 7 days, then
-minus what already went out today. On LinkedIn that result is the INVITATION number; the
-open profile and InMail lanes then fill to the channel cap of 15 minus that number, never
-touched by the 80, per `config.md` arithmetic step 6. State that arithmetic per channel in
+then on LinkedIn also capped by what is left of the step's 7 day number (80 until
+2026-10-06), then
+minus what already went out today. On LinkedIn that result is the INVITATION number, and
+since 2026-10-04 it is the whole LinkedIn first touch number (no delivered lanes fill the
+rest of the cap). State that arithmetic per channel in
 the session header, including the date a not yet started channel is waiting for.
 
 **A cold first touch is one prospect and ONE message (2026-09-22).** Every first touch, the
@@ -866,7 +1285,10 @@ Those five are the whole trigger list, and they are the same five in `config.md`
 `templates/batch.md`. A friend request block on Facebook (Meta blocks friend requests for
 "a lot" in a short time, for unanswered ones and for ones marked unwelcome, and says the
 block ends within a few days) is a restriction notice inside those five, not a sixth
-trigger. Then, in the same session:
+trigger. On LinkedIn the weekly invitation limit popup, a restriction or identity check, and
+an "enter their email address to connect" prompt are restriction notices inside those five,
+and a LinkedIn warning also stops the ramp (the LinkedIn section at the top: run
+`li-ramp-gate.py --apply` after writing the event). Then, in the same session:
 
 1. Write the event to the warning events block in `config.md`, `YYYY-MM-DD HH:MM ET |
    channel | what the screen said`.
@@ -889,11 +1311,14 @@ Astra maintains and reads before computing any quota:
   `<channel> | cap 7 | until YYYY-MM-DD | slow down notice`.
 - A formal restriction or temporary block stops that channel entirely for 7 days. Write
   `<channel> | stopped | until YYYY-MM-DD | restriction notice`.
+- Astra always writes the bare form, which binds every action on the channel, friend
+  requests and connection requests included. A line scoped to one action (`messages
+  stopped`) is Zalo narrowing a hold (2026-10-05), never Astra.
 
 A hold whose `until` date has passed is removed by Astra and reported as lifted. Zalo is
 the only one who lifts a hold early. **Today's quota is the per channel cap, reduced by any
 active hold, then capped again by THAT CHANNEL's ramp ceiling** (on LinkedIn that is the
-invitation number; the delivered lanes fill to 15 per `config.md` step 6). State that
+invitation number, the only LinkedIn first action since 2026-10-04). State that
 arithmetic per channel in the session header so a halved channel is visible rather than
 silently applied.
 
@@ -1014,14 +1439,17 @@ and it does not touch tier A, B or C.
   on acceptance. A connection request carries no note now, so there is nothing left for it
   to measure. The lint refuses the id.
 
-**A second arm beside it: `FRIEND`, the Facebook friend request first (Zalo's written yes,
-2026-09-12).** Not a copy arm: a friend request with no note, then the one message (the J
-arm's or the control DM) into the accepted thread. Its numbers (`facebook_friend_requests_per_day`, its
-ramp, its accept gate) live in the Facebook section of `config.md`, its rows are `FRIEND`
-rows in `sent-log.csv`, and it is judged on ACCEPTANCE at 14 days first, then on replies at
-day 7 on the messages it delivered. The batch entry names the tier and the message the
-accepted thread gets; while the arm's accept gate has no 14 day number it is tier D only,
-per the tier rule for friend requests in `config.md`.
+**`FRIEND`, the Facebook friend request first, is no longer an arm: since 2026-10-04 it is
+THE Facebook first action (Zalo: "Lets add the send friend request first rule then").** It
+began as an arm on Zalo's written yes of 2026-09-12. Now every Facebook prospect who is not
+already Zalo's friend gets a friend request with no note, then the one message (the J
+arm's on a tier D row, or the control DM) into the accepted thread. Its numbers
+(`facebook_friend_requests_per_day`, its ramp, its accept gate) live in the Facebook section
+of `config.md`, its rows are `FRIEND` rows in `sent-log.csv`, and it is read on ACCEPTANCE
+at 14 days first, then on replies at day 7 on the messages it delivered. The batch entry
+names the tier and the message the accepted thread gets. It runs on every tier: the tier D
+only rule that guarded it while a cold DM lane existed is lifted, as following from Zalo's
+rule (the request first section at the top; he reverses it with one line in `config.md`).
 
 **The joke arm sends nothing until Zalo has read its copy**: the six joke messages in
 `templates/gold-notes.md`. That is a precondition on the arm, separate from the per batch
@@ -1063,12 +1491,12 @@ approached again.
 
 | Check | Trigger | Most likely cause, in order | What Astra does | Halts |
 | --- | --- | --- | --- | --- |
-| 1a. Nobody is accepting (LinkedIn) | 20 CONNECT rows have reached 14 days old, zero accepted (note-less requests from 2026-09-22 on are their own cohort, never pooled with the 41 that carried notes). Open profile and InMail `SENT` rows are not in this denominator; they have no accept gate | the profile gives no reason to accept; these owners do not use LinkedIn; for the pre 2026-09-22 cohort, the note | stop new LinkedIn invitations, report the acceptance count with its denominator plus the `last_activity` and `viewed_us` distributions from Step 2b, name the first cause to check | LinkedIn invitations (the open profile and InMail lanes have no accept gate and keep running) |
-| 1b. Nobody is replying | 30 DELIVERED messages across at least 2 tiers, zero replies of any kind. A delivered message is a `SENT` row: a Facebook or Instagram DM to a personal profile, the one message after a LinkedIn accept (or, before 2026-09-22, the acceptance follow up), a LinkedIn open profile message or an InMail. `CONNECT`, `FRIEND` and the historical `SENT_CONT` rows are not delivered messages and never count here | messages are not landing (IG Requests folder, FB Message Requests); the sending profile has no credibility; the evidence is not sharp; the copy | stop new batches, report the counts by tier and channel, name the first cause to check | the session |
+| 1a. Nobody is accepting (LinkedIn) | 20 CONNECT rows have reached 14 days old, zero accepted (note-less requests from 2026-09-22 on are their own cohort, never pooled with the 41 that carried notes, and the active invites from 2026-10-06 on are a third one, read by `li-ramp-gate.py`). The historical open profile and InMail `SENT` rows (2026-09-12 to 2026-10-03) are not in this denominator; they had no accept gate | the profile gives no reason to accept; these owners do not use LinkedIn; for the pre 2026-09-22 cohort, the note | stop new LinkedIn invitations, report the acceptance count with its denominator plus the `last_activity` and `viewed_us` distributions from Step 2b, name the first cause to check | LinkedIn invitations, which since 2026-10-04 is every LinkedIn first action, so all new LinkedIn work (accepted connections still get their one message) |
+| 1b. Nobody is replying | 30 DELIVERED messages across at least 2 tiers, zero replies of any kind. A delivered message is a `SENT` row: a Facebook or Instagram DM to a personal profile (since 2026-10-04 on Facebook only into an accepted friend thread), the one message after a LinkedIn accept (or, before 2026-09-22, the acceptance follow up), or a historical LinkedIn open profile message or InMail. `CONNECT`, `FRIEND` and the historical `SENT_CONT` rows are not delivered messages and never count here | messages are not landing (IG Requests folder, FB Message Requests); the sending profile has no credibility; the evidence is not sharp; the copy | stop new batches, report the counts by tier and channel, name the first cause to check | the session |
 | 2. One channel is dead | 15 DELIVERED messages (`SENT` rows) on a channel, zero replies, while another channel is replying | delivery on that channel, not the copy | stop that channel, keep the others, report | that channel |
 | 3. Replies are not reaching Zalo | 3 rows at `REPLIED` for more than 2 days with no stage movement | the report is not being read, or he is blocked | lead the report with them, say how long each has waited | nothing |
 | 4. Evidence is going stale | 3 rows in one session pulled for dead evidence | the seed list has aged | report it, name the date range of the stale rows, ask for a refresh of `prospects.csv` | nothing |
-| 5. Two weeks, nothing | On EVERY active DELIVERING channel, EITHER 14 days have passed since that channel's FIRST DELIVERED message, OR that channel has been Active for 14 days and has delivered NOTHING at all (a channel that cannot deliver is evidence FOR this check, never a reason to hold it back). A POSTING channel (Facebook groups) is never in this population at all: it has no inbox and no delivered message by construction, so counting it would push the halt out by 14 days every time it opened, which is the trap the OR branch exists to prevent. AND at least 20 delivered messages have reached day 7 across all channels together. AND zero replies of any kind. "Delivered" is check 1b's definition exactly: a `SENT` row, so a Facebook or Instagram DM to a personal profile, the one message after a LinkedIn accept, a LinkedIn open profile message or an InMail. `CONNECT`, `FRIEND` and the historical `SENT_CONT` rows never count, and LinkedIn acceptance is check 1a's business, not this one | something structural: account standing, delivery, or market fit | stop the cold track entirely and say so plainly. Do not keep generating batches | the cold track |
+| 5. Two weeks, nothing | On EVERY active DELIVERING channel, EITHER 14 days have passed since that channel's FIRST DELIVERED message, OR that channel has been Active for 14 days and has delivered NOTHING at all (a channel that cannot deliver is evidence FOR this check, never a reason to hold it back). A POSTING channel (Facebook groups) is never in this population at all: it has no inbox and no delivered message by construction, so counting it would push the halt out by 14 days every time it opened, which is the trap the OR branch exists to prevent. AND at least 20 delivered messages have reached day 7 across all channels together. AND zero replies of any kind. "Delivered" is check 1b's definition exactly: a `SENT` row, so a Facebook or Instagram DM to a personal profile, the one message after a LinkedIn accept, or a historical LinkedIn open profile message or InMail. `CONNECT`, `FRIEND` and the historical `SENT_CONT` rows never count, and LinkedIn acceptance is check 1a's business, not this one | something structural: account standing, delivery, or market fit | stop the cold track entirely and say so plainly. Do not keep generating batches | the cold track |
 
 A warning event is not a health check; it stops a channel immediately and unconditionally,
 per the sending rules.
@@ -1176,9 +1604,20 @@ to claim, and filling the price fields in `call-one-pager.md` before the first b
   pipeline row is `SENT`, `COLD`, has touches, replied, or is `DEAD`. Exit 0 is `ALL PASS`
   with the history checked; exit 1 is a failure; `--no-history` checks the copy only,
   prints `COPY PASS` and exits 2, and never clears a batch. Every entry carries its
-  `prospect_id`; a connection request is `"kind": "connect"` with an empty text.
+  `prospect_id`; a connection request is `"kind": "connect"` with an empty text, and since
+  2026-10-05 a Facebook friend request is `"kind": "friend"` with an empty text. A request
+  is refused wherever a message would be, a second request of the same kind is refused, and
+  an empty `notes.json` fails.
+  **Since 2026-10-04 it is also the request first gate (Zalo):** it refuses an `O1` or `I1`
+  entry as a retired lane, a Facebook message whose prospect has no `FRIEND` row in
+  `sent-log.csv` plus `friend_request: accepted` in the pipeline notes (or `friend_request:
+  already_friends`), and a LinkedIn message whose prospect has no note-less `CONNECT` row
+  plus `connection_request: accepted` in the pipeline notes. It judges a batch as of today
+  in US Eastern; `--date YYYY-MM-DD` lints as of another day for tests and history, and a
+  pass on any day but today prints `DATED PASS` and exits 2, never 0.
   It knows these variant families: `P1`/`P2` (the control, which also covers the LinkedIn
-  delivered lane ids `O1` and `I1`, linkedin only; every LinkedIn text is held to 420),
+  lane ids `O1` and `I1`, linkedin only and retired from 2026-10-04, so they pass only as
+  history; every LinkedIn text is held to 420),
   `J1`/`J2` (the Facebook joke arm, one message: an approved joke then the fixed ask, on one
   line) and `G1` (the Facebook group post, channel `facebook_groups`, NOT STARTED, and not a
   message to a person, so the history check skips it). `N1` is retired and refused. It
@@ -1196,15 +1635,58 @@ to claim, and filling the price fields in `call-one-pager.md` before the first b
   already show. Quoting his own advertised price is a fact, not a claim, and still passes.
   It also normalises the short channel codes (`li`, `fb`, `ig`, `fbg`) and FAILS an
   unrecognised channel rather than silently giving it a limit that belongs to another.
+  **Since 2026-10-06 it is also the LinkedIn ramp gate (Zalo's plan):** it reads the ramp
+  table, the decisions, the stop and restart lines, the LinkedIn holds and warnings in
+  `config.md`, refuses every LinkedIn connect entry above the number in force on the day
+  (counting that day's and the last 7 days' `CONNECT` rows first), every connect entry with no
+  `li_active` within 30 days, a backup tier entry while 10 or more active primary prospects
+  are unsent, and a `"kind": "withdraw"` entry before 2026-10-14, past 10 a day, to anyone but
+  a pending September note invite, or twice. A missing ramp table fails closed.
+  **Since 2026-10-16 it is also the connections only gate (from the switch date in
+  `config.md`, 2026-10-22):** see the offer owner section near the top: no LinkedIn message
+  to any row, the offer owner pace (40 a day, 200 in 7 days, Monday to Friday, the automatic
+  stops), Ty's photo and headline marks on offer rows, and the withdrawal of note-less
+  requests 21 days old or more.
+- `scripts/accept-report.py`, the daily accept report of the connections only rail
+  (2026-10-16): one Telegram message to Zalo with everyone who accepted since the last report
+  and, once per stop, the pace's stop notice; nothing when nothing is new. `--dry-run` prints
+  it, `--send` sends it and records it in `accept-report-log.csv`. Its suite: `python3
+  scripts/accept-report.test.py`.
 - `scripts/note-lint.test.py`, the lint's own suite: `python3 scripts/note-lint.test.py`.
   Run it after any change to the lint; a change that does not keep it green does not ship.
+- `scripts/li-ramp-gate.py`, the LinkedIn ramp gate (2026-10-06): measures acceptance of the
+  active invites, reads the stop rules, prints the verdict, and with `--apply` writes the
+  decision into `config.md` and `learnings.md`. Exit 0 a step may apply, 1 refused, 2 not
+  readable yet, 3 a stop fired, 4 nothing to decide. Its suite: `python3
+  scripts/li-ramp-gate.test.py`.
+- `scripts/li-active-hunt.py`, the LinkedIn active hunt (Step 2L of the playbook, 2026-10-06):
+  Apify profile search, posts and company actors, every run gated and spend capped, rows
+  appended to prospects.csv with their evidence and a ledger under `evidence/<day>/li-hunt/`.
+  **Since 2026-10-16 `--icp offer` hunts the offer owner ICP** (Step 2O): its own titles,
+  industries, headcount and filters, tier O rows with `li_icp: offer`, written ONLY to a
+  `prospects-offer-owners*.csv` file (`--out`, default `prospects-offer-owners.csv`), its
+  ledger under `evidence/<day>-offer/li-hunt/`. `--supply` counts the ICP the config switches
+  on. The pilot of 2026-10-16 is `prospects-offer-owners-pilot.csv` (50 rows) and
+  `prospects-offer-owners-reserve.csv` (80 rows). Since 2026-10-16 the offer hunt also drops a
+  profile with no real photo or an empty or generic headline and writes `li_photo` and
+  `li_headline_ok` on every row (Ty's checks); `--ty-backfill` writes those marks on older rows
+  from the posts evidence on disk (no actor run); `--next-slice` runs the ONE next query and
+  start page no offer ledger has paid for (the daily 03:45 block).
+- `scripts/li-active-hunt.test.py`, the hunt's offline suite (filters, the file rule, no
+  network): `python3 scripts/li-active-hunt.test.py`.
+- `schedules/`, the fire texts M re-adds as bridge schedules #67 and #120 when Zalo switches
+  the offer owner ICP on (`RUNBOOK.md`, "Switching on the offer owner ICP").
 - `scripts/fixtures/single-message/`, a small working folder (`pipeline.csv`,
   `sent-log.csv`, `prospects.csv`) with two hand made batches: `notes-pass.json` and
-  `notes-refuse.json`, which trips every one message refusal (exit 1). A folder inside the
+  `notes-refuse.json`, which trips every one message refusal and, since 2026-10-04, the
+  request first refusals (exit 1). A folder inside the
   skill is refused as a history source unless `--fixture` is passed, and a fixture pass
   prints `FIXTURE PASS` and exits 2, never 0. Run either by hand to see the gate work:
-  `python3 scripts/note-lint.py scripts/fixtures/single-message/notes-refuse.json --fixture`.
-- `scripts/fixtures/new-families.json`, one lintable message per shape (J1, J2, an open
-  profile message, the one message after an accept, a note-less connect entry, the two G1
-  group posts), checked for copy only: `python3 scripts/note-lint.py
+  `python3 scripts/note-lint.py scripts/fixtures/single-message/notes-refuse.json --fixture --date 2026-10-07`
+  (dated, because the fixture's `li_active` dates are fixed and the active only rule reads them
+  against the day; the folder carries a `config.md` with the ramp table).
+- `scripts/fixtures/new-families.json`, one lintable message per shape (J1, J2, the control
+  into an accepted Facebook friend thread, the one message after a LinkedIn accept, a
+  note-less connect entry, a friend entry, the two G1 group posts; the open profile message it carried until
+  2026-10-04 is gone with its lane), checked for copy only: `python3 scripts/note-lint.py
   scripts/fixtures/new-families.json --no-history` prints `COPY PASS` and exits 2.

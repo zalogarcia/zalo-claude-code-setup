@@ -19,5 +19,17 @@
    "text": "What do you call a plumber who works every Saturday? Drained. Alright Ron, real question and then I'll leave the jokes alone. Would you be open to talking about the calls that come in after you close?"},
   {"entry": 9, "prospect_id": "fx-friend", "channel": "facebook", "variant": "D-fb-J1",
    "sent_parts": ["setup"], "joke_setup": "Why don't ducts keep secrets?",
-   "text": "Everything leaks eventually."}
+   "text": "Everything leaks eventually."},
+  {"entry": 10, "prospect_id": "fx-prospects-only", "channel": "facebook", "variant": "D-fb-J2",
+   "text": "Why don't ducts keep secrets? Everything leaks eventually. Okay Nick, that's my one joke of the day. Mind if I ask you something about the calls that come in after you close?"},
+  {"entry": 11, "prospect_id": "fx-connect-pending", "channel": "linkedin", "variant": "D-li-P1",
+   "text": "Hi Sue, Carla's review from August says she called twice on a Sunday before anyone picked up. So the weekend calls are landing on a cell. I trained a demo AI setter on your website that takes those calls 24/7 and books the job. Want to try and break it?"},
+  {"entry": 12, "prospect_id": "fx-not-in-pipeline", "channel": "linkedin", "variant": "A-li-I1",
+   "text": "Hi Evan, saw you're hiring a dispatcher, and the post says Monday to Friday, 8 to 5. So every call after 5 is landing on somebody's cell.\n\nI trained a demo AI setter on your website: it answers calls and texts in about five seconds, 24/7, and books the job straight into your calendar. Want to try and break it?"},
+  {"entry": 13, "prospect_id": "fx-friend-pending", "channel": "facebook", "kind": "friend", "variant": "D-fb-J1", "text": ""},
+  {"entry": 14, "prospect_id": "fx-friend-new", "channel": "facebook", "kind": "friend", "variant": "D-fb-J2", "text": "Hey Gus, mind if I add you?"},
+  {"entry": 15, "prospect_id": "fx-inactive", "channel": "linkedin", "kind": "connect", "variant": "D-li-P1",
+   "text": ""},
+  {"entry": 16, "prospect_id": "fx-withdraw-early", "channel": "linkedin", "kind": "withdraw",
+   "text": ""}
 ]

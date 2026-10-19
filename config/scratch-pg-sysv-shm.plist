@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  com.zalo.sysv-shm: raise kern.sysv.shmall from the boot default of 1024 to 4096 at every boot.
+
+  Why: provide headroom for scratch Postgres. Rosetta accounting claims from the
+  first implementation were not independently reproduced and are not a prerequisite.
+  kern.sysv.shmmni is not raised without evidence of segment-slot exhaustion.
+
+  Owner install, once, in Zalo's own terminal (his password):
+    sudo sh -c 'install -m 644 -o root -g wheel /Users/zalo/.claude/config/scratch-pg-sysv-shm.plist /Library/LaunchDaemons/com.zalo.sysv-shm.plist && launchctl bootstrap system /Library/LaunchDaemons/com.zalo.sysv-shm.plist'
+  Check now:           launchctl print system/com.zalo.sysv-shm | grep -E 'state|last exit code'
+  Check after restart: sysctl kern.sysv.shmall   (must print 4096)
+                       cat /var/log/com.zalo.sysv-shm.log   (sysctl's "1024 -> 4096" line)
+  Remove: sudo launchctl bootout system/com.zalo.sysv-shm && sudo rm /Library/LaunchDaemons/com.zalo.sysv-shm.plist
+-->
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.zalo.sysv-shm</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/usr/sbin/sysctl</string>
+		<string>-w</string>
+		<string>kern.sysv.shmall=4096</string>
+	</array>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>StandardOutPath</key>
+	<string>/var/log/com.zalo.sysv-shm.log</string>
+	<key>StandardErrorPath</key>
+	<string>/var/log/com.zalo.sysv-shm.log</string>
+</dict>
+</plist>

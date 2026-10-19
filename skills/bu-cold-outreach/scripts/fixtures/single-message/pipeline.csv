@@ -1,7 +1,7 @@
 prospect_id,business_name,metro,tier,channel,profile_url,owner_name,stage,last_touch,next_due,angle,side_note,demo_link,demo_views_last,touches,notes
-fx-fresh-fb,Fixture Air,Miami,D,fb,https://www.facebook.com/fixture.fresh,Mike Fresh,FOUND,,,D-fb-J1,,,,0,fixture: nothing sent
-fx-accepted,Fixture Plumbing,Tampa,C,li,https://www.linkedin.com/in/fixture-accepted,Grant Accepted,FOUND,,,C-li-P1,,,,0,fixture: connect with NO note on 2026-09-23 accepted
-fx-friend,Fixture Cooling,Orlando,D,fb,https://www.facebook.com/fixture.friend,Dan Friend,FOUND,,,D-fb-P2,,,,0,fixture: friend request accepted
+fx-fresh-fb,Fixture Air,Miami,D,fb,https://www.facebook.com/fixture.fresh,Mike Fresh,FOUND,,,D-fb-J1,,,,0,fixture: nothing sent; friend_request: already_friends (Zalo's Facebook friend before any request)
+fx-accepted,Fixture Plumbing,Tampa,C,li,https://www.linkedin.com/in/fixture-accepted,Grant Accepted,FOUND,,,C-li-P1,,,,0,fixture: connect with NO note on 2026-09-23; connection_request: accepted 2026-09-25
+fx-friend,Fixture Cooling,Orlando,D,fb,https://www.facebook.com/fixture.friend,Dan Friend,FOUND,,,D-fb-P2,,,,0,fixture: friend_request: accepted 2026-09-20
 fx-connect-new,Fixture Heat,Austin,D,li,https://www.linkedin.com/in/fixture-connect,Rae Connect,FOUND,,,D-li-P2,,,,0,fixture: nothing sent
 fx-sent-fb,Fixture Drains,Miami,D,fb,https://www.facebook.com/fixture.sent,Teresa Sent,SENT,2026-09-22,,D-fb-J1,,,,1,fixture: one message out
 fx-sent-cross,Fixture Vents,Dallas,D,fb,https://www.facebook.com/fixture.cross,Joe Cross,SENT,2026-09-22,,D-fb-J2,,,,1,fixture: one message out on facebook
@@ -9,3 +9,5 @@ fx-noted-connect,Fixture Ducts,Phoenix,C,li,https://www.linkedin.com/in/fixture-
 fx-cold,Fixture Pipes,Houston,D,fb,https://www.facebook.com/fixture.cold,Frank Cold,COLD,2026-09-15,,D-fb-J2,,,,1,fixture: one message no reply
 fx-replied,Fixture Flow,Tampa,D,fb,https://www.facebook.com/fixture.replied,Heather Replied,REPLIED,2026-09-15,,D-fb-J2,,,,1,fixture: laughed
 fx-dead,Fixture Stop,Tampa,D,fb,https://www.facebook.com/fixture.dead,Ron Dead,DEAD,2026-09-15,,D-fb-P1,,,,1,fixture: said stop
+fx-connect-pending,Fixture Service,Raleigh,D,li,https://www.linkedin.com/in/fixture-pending,Sue Pending,FOUND,,,D-li-P1,,,,0,fixture: connect with NO note on 2026-10-01; connection_request: pending
+fx-friend-pending,Fixture Breeze,Orlando,D,fb,u,Gus Pending,FOUND,,,D-fb-J1,,,,0,fixture: friend request with nothing typed on 2026-10-01; friend_request: pending 2026-10-02

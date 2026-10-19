@@ -65,6 +65,9 @@ Write the YouTube description; save to the deliverable folder as `YouTube Descri
 - **Trap, the Blueprint Chrome (proven 2026-10-03):** while the GHL Blueprint Chrome (`--remote-debugging-port=9222`) runs, computer use attaches to it instead of his normal Chrome and fails with `-10005 timeoutReached`. Before the upload: check `bg.mjs ps` shows no GHL job and `lsof -nP -iTCP:9222 -sTCP:ESTABLISHED` shows no client, then SIGTERM that exact pid (never by name). After the upload, ALWAYS relaunch it with the command in memory `blueprint-chrome-cdp-rail.md` and check `/json/version` on 9222. Never load a page in it.
 - **Trap, the clipboard encoding (LF1, 2026-10-03):** a headless worker has no `LANG`, so `pbcopy` reads the UTF-8 description as Mac Roman and every middot "·" lands in Studio as "¬∑". A `pbpaste` round trip converts back the same wrong way and hides it. Copy with `LANG=en_US.UTF-8 pbcopy < file`, then check with `osascript -e 'get the clipboard'` that it equals the file before the paste step.
 - **Small traps:** a Chrome extension bubble (for example "Devi is disabled") may sit over Studio: close it with its X only, never Accept or Remove. Computer use scrolling in Studio can fail with `-10005 windowNotFoundAtPosition`; clicks and typing still work, so read state from your own screenshot instead.
+- **Trap, a ChatGPT app update (proven 2026-10-05):** after the ChatGPT app updates, computer use is refused until the app has run once. Fix: `open -g -a ChatGPT` (background, no focus), then retry. It cost LF6 about 6 minutes.
+- **Never scan `~/Library` from a worker** (no broad `find ~/Library ...`). On 2026-10-05 that most likely raised a macOS privacy dialog (`"node" would like to access data from other apps`) on Zalo's screen, which only he can answer, and it hung for 7 minutes. Look in the one known folder instead.
+- **Leave his desktop as you found it:** computer use overwrites his clipboard and leaves a Studio window in front in his main Chrome. Say both in the report so M can tell him.
 - **Upload as PRIVATE.** Nothing goes public until packaging is locked and the user OKs it.
 - (Short-form clips only: the Zalo OS publish rail / Post for Me is fine.)
 
@@ -75,7 +78,7 @@ Once the file is ingesting, computer use drives the rest in the same Studio tab 
 1. **Title** — the chosen lead from the 3.
 2. **Description** — paste the Phase-2 text; dismiss the hashtag autocomplete (Escape).
 3. **Made for kids** — "No, it's not made for kids" (required field).
-4. **Thumbnail / Test & Compare** — custom thumbnails read **"Ineligible" until processing finishes**; wait for processing, then set up **Test & Compare** (A/B) with the 3 thumbnails (each 1280×720, ≤2 MB). Confirm the channel's Test & Compare eligibility (this channel has it).
+4. **Thumbnail / Test & Compare** — custom thumbnails read **"Ineligible" until processing finishes**; wait for processing, then set up **Test & Compare** (A/B) with the 3 thumbnails (each 1280×720, ≤2 MB). Confirm the channel's Test & Compare eligibility (this channel has it). If the A/B dialog's file picker ignores typing and clicks ("Timed out waiting for the application to read the clipboard"), click Cancel and open a fresh picker, then Cmd+Shift+G; check `ps` for a second Chrome instance first (LF5, 2026-10-04: 6 tries failed, the fresh picker worked at once).
 5. **Visibility** — leave **Private** (or Unlisted for review). Do NOT publish.
 
 ## Phase 5 — Publish gate (explicit OK only)

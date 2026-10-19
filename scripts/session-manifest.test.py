@@ -354,5 +354,132 @@ with tempfile.TemporaryDirectory() as tmp:
           s7["sampling"]["bias_statement"].startswith("EMPTY SCAN"),
           s7["sampling"]["bias_statement"][:60])
 
+# --- 2026-10-13 P1: a run that died leaves a manifest and nothing else -------
+# The 10-04 run wrote manifest-7d-2026-10-04.json, no facets file and no report,
+# and the 10-13 window started two days after it ended. Both must be reported.
+def write_manifest(d, day, window_end=None, days=7):
+    with open(os.path.join(d, "manifest-%dd-%s.json" % (days, day)), "w") as fh:
+        json.dump({"generated_on": day, "window_start": "", "window_end": window_end or day}, fh)
+
+
+def touch(d, name):
+    with open(os.path.join(d, name), "w") as fh:
+        fh.write("{}")
+
+
+def status_lines(d, day="2026-09-19"):
+    p = os.path.join(d, "run-status-%s.jsonl" % day)
+    if not os.path.exists(p):
+        return []
+    with open(p) as fh:
+        return [json.loads(x) for x in fh if x.strip()]
+
+
+def snapshot(d):
+    return sorted((n, os.path.getsize(os.path.join(d, n)), os.path.getmtime(os.path.join(d, n)))
+                  for n in os.listdir(d))
+
+
+with tempfile.TemporaryDirectory() as tmp:
+    root = os.path.join(tmp, "projects")
+    write_session(root, "-Users-zalo-dev", "70000000-0000-4000-8000-000000000000",
+                  user_msgs=5, extra_lines=100)
+    usage = os.path.join(tmp, "usage")
+    os.makedirs(usage)
+    write_manifest(usage, "2026-09-05")
+    touch(usage, "fable-facets-weekly-2026-09-05.json")
+    touch(usage, "report-fable-weekly-2026-09-05.html")
+    write_manifest(usage, "2026-09-10")  # this run died: no facets, no report
+    write_manifest(usage, "2026-09-19")  # the same day as this run: not a previous run
+    touch(usage, "fable-facets-weekly-2026-09-19.json")
+    s9 = run(root, os.path.join(tmp, "m.json"), days=7, cap=80, usage_dir=usage)
+    check("previous_runs lists every earlier manifest with its facets and report",
+          s9.get("previous_runs") == [
+              {"date": "2026-09-05", "manifest": True, "facets": True, "report": True},
+              {"date": "2026-09-10", "manifest": True, "facets": False, "report": False}],
+          json.dumps(s9.get("previous_runs")))
+    check("a manifest with no facets file is a missing run",
+          s9.get("missing_runs") == ["2026-09-10"], json.dumps(s9.get("missing_runs")))
+    check("this run's own date is not a previous run",
+          all(p["date"] != "2026-09-19" for p in s9.get("previous_runs", [])))
+    check("gap_days counts the days between the previous window end and this start",
+          s9.get("gap_days") == 2 and s9.get("previous_window_end") == "2026-09-10"
+          and s9["window_start"] == "2026-09-12",
+          "%s %s %s" % (s9.get("gap_days"), s9.get("previous_window_end"), s9["window_start"]))
+    lines = status_lines(usage)
+    check("the manifest phase appends one ok line to run-status-<date>.jsonl",
+          len(lines) == 1 and lines[0]["phase"] == "manifest" and lines[0]["ok"] is True
+          and lines[0]["missing_runs"] == ["2026-09-10"] and lines[0]["gap_days"] == 2
+          and lines[0]["at"].endswith("Z"),
+          json.dumps(lines))
+
+    # --history-only reads the same history and writes nothing anywhere
+    before = snapshot(usage)
+    r = subprocess.run([sys.executable, SCRIPT, "--history-only", "--now", "2026-09-19",
+                        "--days", "7", "--usage-dir", usage,
+                        "--out", os.path.join(tmp, "never.json")],
+                       capture_output=True, text=True)
+    h = json.loads(r.stdout.strip().splitlines()[-1]) if r.returncode == 0 else {}
+    check("--history-only prints the history",
+          h.get("missing_runs") == ["2026-09-10"] and h.get("gap_days") == 2
+          and len(h.get("previous_runs", [])) == 2, r.stdout[-300:] + r.stderr[-300:])
+    check("--history-only writes nothing: no manifest, no status line",
+          snapshot(usage) == before and not os.path.exists(os.path.join(tmp, "never.json")))
+
+with tempfile.TemporaryDirectory() as tmp:
+    root = os.path.join(tmp, "projects")
+    write_session(root, "-Users-zalo-dev", "71000000-0000-4000-8000-000000000000",
+                  user_msgs=5, extra_lines=100)
+    # The window end is read from the manifest, not guessed from its file name.
+    write_manifest(tmp, "2026-09-11", window_end="2026-09-12")
+    touch(tmp, "fable-facets-14d-2026-09-11.json")
+    s10 = run(root, os.path.join(tmp, "m.json"), days=7, cap=80)
+    check("the usage dir defaults to the --out directory",
+          len(s10.get("previous_runs", [])) == 1, json.dumps(s10.get("previous_runs")))
+    check("the previous window end comes from the manifest file",
+          s10.get("previous_window_end") == "2026-09-12" and s10.get("gap_days") == 0,
+          "%s %s" % (s10.get("previous_window_end"), s10.get("gap_days")))
+    check("any fable-facets-*<date>.json counts as the run's facets file",
+          s10.get("missing_runs") == [], json.dumps(s10.get("missing_runs")))
+
+with tempfile.TemporaryDirectory() as tmp:
+    root = os.path.join(tmp, "projects")
+    write_session(root, "-Users-zalo-dev", "72000000-0000-4000-8000-000000000000",
+                  user_msgs=5, extra_lines=100)
+    write_manifest(tmp, "2026-09-15", window_end="2026-09-15")  # overlaps 09-12..09-19
+    s11 = run(root, os.path.join(tmp, "m.json"), days=7, cap=80)
+    check("an overlapping previous window is no gap", s11.get("gap_days") == 0, str(s11.get("gap_days")))
+
+with tempfile.TemporaryDirectory() as tmp:
+    root = os.path.join(tmp, "projects")
+    write_session(root, "-Users-zalo-dev", "73000000-0000-4000-8000-000000000000",
+                  user_msgs=5, extra_lines=100)
+    s12 = run(root, os.path.join(tmp, "m.json"), days=7, cap=80)
+    check("with no earlier manifest the history is empty, not missing",
+          s12.get("previous_runs") == [] and s12.get("missing_runs") == []
+          and s12.get("gap_days") == 0 and s12.get("previous_window_end") == "",
+          json.dumps({k: s12.get(k) for k in ("previous_runs", "missing_runs", "gap_days")}))
+
+    # A scan that dies still leaves a line saying so.
+    saved_argv, saved_build = sys.argv, sm.build
+    sys.argv = [SCRIPT, "--projects", root, "--out", os.path.join(tmp, "m2.json"), "--now", "2026-09-19"]
+
+    def boom(*_a):
+        raise RuntimeError("scan blew up")
+
+    sm.build = boom
+    raised = False
+    try:
+        sm.main()
+    except RuntimeError:
+        raised = True
+    finally:
+        sm.build, sys.argv = saved_build, saved_argv
+    last = status_lines(tmp)[-1] if status_lines(tmp) else {}
+    check("a manifest run that dies appends an ok:false line and still raises",
+          raised and last.get("phase") == "manifest" and last.get("ok") is False
+          and last.get("error_class") == "RuntimeError" and last.get("error_detail") == "scan blew up",
+          json.dumps(last))
+
 print("\n%d passed, %d failed" % (passed, failed))
 sys.exit(0 if failed == 0 else 1)

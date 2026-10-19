@@ -15,9 +15,9 @@
   },
   {
     "entry": 3,
-    "prospect_id": "fx-o1",
-    "channel": "linkedin",
-    "variant": "D-li-O1",
+    "prospect_id": "fx-friend-p2",
+    "channel": "facebook",
+    "variant": "D-fb-P2",
     "text": "Hi Rachel, Google has the office closed Sundays and your site's promising emergency service any time. So somebody's phone is buzzing on a Sunday.\n\nI built a quick demo off your website: it picks up when nobody can, calls and texts, day or night, and books the job into your calendar. Want to try and break it?"
   },
   {
@@ -46,5 +46,13 @@
     "channel": "facebook_groups",
     "variant": "TPA-fg-G1",
     "text": "Plumbers in Tampa, your phone rings at 9 on a Friday night and it's going to voicemail. Mine answers in five seconds and books the job into the calendar. Want to try and break it? Call it or text it: 813 555 0117."
+  },
+  {
+    "entry": 8,
+    "prospect_id": "fx-friend-request",
+    "channel": "facebook",
+    "kind": "friend",
+    "variant": "D-fb-J1",
+    "text": ""
   }
 ]

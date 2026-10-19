@@ -111,6 +111,24 @@ blk() { # blk <case> <expected label> <screen>
   [ $RC -eq 5 ] && [ "$(sends)" -eq 0 ] && printf '%s' "$OUT" | grep -qF "BLOCKED by $2" \
     && ok "blocked, zero send-keys, named: $1" || bad "$1: rc=$RC sends=$(sends) out=$OUT"
 }
+# the rate limit model switch picker (2026-10-13: a ping's Enter switched the model)
+RATE='• Pong.
+Approaching rate limits
+Switch to gpt-6-luna for lower credit usage?
+› 1. Switch to gpt-6-luna
+     Uses fewer credits for upcoming turns
+  2. Keep current model
+  3. Keep current model (never show again)
+     Hide future rate limit reminders about switching models'
+blk rate-panel 'the Codex rate limit model switch prompt (saw "Uses fewer credits for upcoming turns")' "$RATE"
+blk rate-never 'the Codex rate limit model switch prompt (saw "Keep current model (never show again)")' "  3. Keep current model (never show again)"
+blk rate-title 'the Codex rate limit model switch prompt (saw "Approaching rate limits")' "Approaching rate limits
+Switch to gpt-6-luna for lower credit usage?"
+blk usage-limit 'the Codex usage limit prompt (saw "Request a limit increase from your owner")' "Usage limit reached
+Request a limit increase from your owner to continue using codex. Request increase?"
+sa rate-prose "• Earlier I saw Approaching rate limits on the panel.
+$COMPOSER" -m ping --timeout 20
+[ $RC -eq 0 ] && [ "$(sends)" -ge 2 ] && ok "a reply saying \"Approaching rate limits\" above the composer: ping sent" || bad "rate prose rc=$RC sends=$(sends) out=$OUT"
 blk hooks-panel 'the Codex hooks review prompt (saw "hooks need review")' "$HOOKS"
 blk hooks-line 'the Codex hooks review prompt (saw "hooks need review")' "$COMPOSER
 3 hooks need review before they can run."

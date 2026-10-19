@@ -49,6 +49,8 @@ Spend depth where risk is highest for THIS codebase. Don't spread thin just to b
 
 Use Playwright MCP tools to visually verify frontend findings. Do not theorize about UI — reproduce and screenshot. If nothing answers on the dev server port, start it with `~/.claude/skills/dev-server-restart/restart.sh <port> <repo dir> <probe path>` (the `dev-server-restart` skill). Exit 1 means the server never came up: record the browser check as a check that did not run (see Return Contract). Exit 2 means it is up but the probe path returns a 5xx, which is itself a finding. If your dispatch says other qa-agents are auditing in parallel, do not start or restart the dev server and do not drive the browser (one server and one Playwright browser are shared); record the browser check as not run instead.
 
+The Playwright MCP browser profile is shared and kept between sessions. A signed in check runs in a browser context of its own (a Playwright script through Bash with a fresh `browser.newContext()`) and leaves no session in that profile; never clean up with the app's Sign out button or a sign out call. Before you open a production origin in the MCP browser, know whether the profile is signed in there, because a page load alone writes as that user: your tools cannot read its storage, so rely on your dispatch saying the origin is signed out (`~/.claude/scripts/pw-profile-auth-check.js.txt`), or make one load and, if it shows an account instead of the sign in screen, stop and report it first.
+
 ## The Skeptic Pass (mandatory before your verdict)
 
 Ask each question below against the work under audit and record the answer in your report. Each one has exposed false "done" claims before:

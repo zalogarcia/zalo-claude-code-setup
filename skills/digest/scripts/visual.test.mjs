@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Tests for diagram.mjs, page-check.mjs and render.mjs.
-// Run: node ~/.claude/skills/digest/scripts/visual.test.mjs   (about 20 s: it renders in Chrome)
+// Run: node ~/.claude/skills/digest/scripts/visual.test.mjs   (about 40 s: it renders in Chrome)
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, writeFileSync, existsSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -106,6 +106,10 @@ check("q02 string width is a spec error", r.status === 2 && /width must be a num
 writeFileSync(join(TMP, "dopen.html"), base + "<details open><summary>A</summary>a</details><details><summary>B</summary>b</details>");
 r = run([join(HERE, "page-check.mjs"), join(TMP, "dopen.html"), join(TMP, "dopen.png")]);
 check("q03 details open passes", r.status === 0 && /2 of 2 sections/.test(r.stdout), `${r.status} ${r.stdout}${r.stderr}`);
+// A splice that lands inside the template's header comment hides the whole page (2026-10-04).
+writeFileSync(join(TMP, "blank.html"), base + "<!-- a splice cut here <main><h1>Hidden</h1><p>All of it.</p>");
+r = run([join(HERE, "page-check.mjs"), join(TMP, "blank.html"), join(TMP, "blank.png")]);
+check("q04 a blank page fails", r.status === 1 && /0 characters of visible text/.test(r.stderr), `${r.status} ${r.stdout}${r.stderr}`);
 const bypasses = [
   '<script type="module">import c from "https://esm.sh/canvas-confetti"</script>',
   '<script>import("https://x.y/z.js")</script>',
@@ -149,6 +153,61 @@ check("q17 url( in prose or a code sample passes", staticChecks(base + "<p>Set <
 check("q18 url( in a style attribute to a sibling fails", staticChecks(base + '<div style="background:url(hero.png)">x</div>').length === 1);
 
 check("q19 a commented-out img is ignored", staticChecks(base + '<!-- <img src="old.png"> --><p>x</p>').length === 0);
+
+// Scripts off (2026-10-05). Telegram's viewer on iPhone runs CSS and blocks scripts, so the gate
+// loads the page once more with JavaScript disabled and walks it by taps alone.
+const gate = (name, body) => {
+  writeFileSync(join(TMP, `${name}.html`), base + body);
+  return run([join(HERE, "page-check.mjs"), join(TMP, `${name}.html`), join(TMP, `${name}.png`)]);
+};
+const full = (r, texts) => {
+  const m = /scripts off: (\d+) of (\d+) texts reachable and (\d+) of (\d+) tap controls respond/.exec(r.stdout);
+  return r.status === 0 && !!m && m[1] === m[2] && m[3] === m[4] && (texts === undefined || Number(m[2]) === texts);
+};
+const out = (r) => `${r.status} ${r.stdout}${r.stderr}`;
+// The old kit's shape: a button that opens its panel from a click handler.
+r = gate("needs-js", '<button id="b" aria-expanded="false">Step 1</button><div id="m" hidden><p>The detail of step 1.</p></div>' +
+  "<script>var b=document.getElementById('b'),m=document.getElementById('m');b.addEventListener('click',function(){m.hidden=!m.hidden;b.setAttribute('aria-expanded',String(!m.hidden));});</script>");
+check("n01 a page that needs scripts fails: its text cannot be reached", r.status === 1 && /scripts off: 1 of 2 texts cannot be reached by taps alone: "The detail of step 1\."/.test(r.stderr), out(r));
+check("n02 a page that needs scripts fails: its control does nothing", r.status === 1 && /scripts off: 1 of 1 tap controls do nothing: button#b "Step 1"/.test(r.stderr), out(r));
+// The new kit's shape: details, a checkbox and radio tabs, all driven by :checked.
+const cssOnly = "<style>.pick{position:absolute;opacity:0}.panel{display:none}.pick:checked+label+.panel{display:block}#more{display:none}#c:checked~#more{display:block}</style>" +
+  "<details><summary>Section</summary><p>Section text.</p></details>" +
+  '<input type="checkbox" id="c"><label for="c">Show more</label><p id="more">More text.</p>' +
+  '<div><input class="pick" type="radio" name="t" id="ta" checked><label for="ta">Tab A</label><div class="panel">Panel A.</div>' +
+  '<input class="pick" type="radio" name="t" id="tb"><label for="tb">Tab B</label><div class="panel">Panel B.</div></div>';
+r = gate("css-only", cssOnly);
+check("n03 a CSS only page passes with every text reached and every control live", full(r, 8), out(r));
+// A stepper: step 2 has no head, so only the Next label inside step 1 leads to it.
+const stepper = "<style>.pick{position:absolute;opacity:0}.body{display:none}.pick:checked~.body{display:block}</style>" +
+  '<input class="pick" type="radio" name="s" id="s0" checked>' + [1, 2, 3].map((k) =>
+    `<div><input class="pick" type="radio" name="s" id="s${k}">${k === 1 ? '<label for="s1">Start</label>' : ""}<div class="body"><p>Body ${k}.</p>` +
+    `${k < 3 ? `<label for="s${k + 1}">Next</label>` : '<label for="s0">Done</label>'}</div></div>`).join("");
+r = gate("stepper", stepper);
+check("n04 a radio stepper is walked through its Next labels", full(r, 7), out(r));
+r = gate("js-built", '<div id="app"></div><script>document.getElementById("app").textContent="Built by a script."</script>');
+check("n05 text that a script builds fails", r.status === 1 && /scripts off: 1 texts exist only when scripts run: "Built by a script\."/.test(r.stderr), out(r));
+r = gate("extra-ok", '<p>Text.</p><details><summary>More</summary><p>Body.</p></details><button id="p" hidden data-js-extra>Play</button><script>document.getElementById("p").hidden=false</script>');
+check("n06 a script extra that stays hidden with scripts off passes", full(r, 3), out(r));
+r = gate("extra-dead", '<p>Text.</p><button id="p">Play</button><script>document.getElementById("p").onclick=function(){document.title="x"}</script>');
+check("n07 a visible button that needs a script fails", r.status === 1 && /scripts off: 1 of 1 tap controls do nothing: button#p "Play"/.test(r.stderr), out(r));
+r = gate("fade-js", '<style>.rv{opacity:0;transition:opacity .3s}.rv.in{opacity:1}</style><p>Top.</p><p class="rv">Fades in from a script.</p><script>document.querySelector(".rv").classList.add("in")</script>');
+check("n08 text that a script fades in fails", r.status === 1 && /scripts off: 1 of 2 texts cannot be reached by taps alone: "Fades in from a script\."/.test(r.stderr), out(r));
+r = gate("css-motion", "<style>@keyframes rise{from{opacity:0}}p{animation:rise .4s both}.more{display:grid;grid-template-rows:0fr;transition:grid-template-rows .35s}.more>div{overflow:hidden}#c:checked~.more{grid-template-rows:1fr}</style>" +
+  '<p>Animated in by CSS.</p><input type="checkbox" id="c"><label for="c">Open</label><div class="more"><div><p>Slides open by CSS.</p></div></div>');
+check("n09 CSS motion (an entry animation, a transition) passes", full(r, 3), out(r));
+r = gate("fake-link", '<p>Text.</p><a href="#" id="menu">Menu</a><div id="list" hidden>Item</div><script>document.getElementById("menu").onclick=function(){document.getElementById("list").hidden=false;return false}</script>');
+check("n10 a link that only a script handles fails", r.status === 1 && /tap controls do nothing: a#menu "Menu"/.test(r.stderr) && /cannot be reached by taps alone: "Item"/.test(r.stderr), out(r));
+r = gate("div-click", '<style>.cardx{cursor:pointer}</style><p>Text.</p><div class="cardx" id="k">Open the card</div><script>document.getElementById("k").addEventListener("click",function(){document.body.append("More, made on demand.")})</script>');
+check("n11 a div that looks tappable and needs a script fails", r.status === 1 && /tap controls do nothing: div#k "Open the card"/.test(r.stderr), out(r));
+// The box of a closed details body reads 0x0 once and its real size later. The first tap of a
+// walk must not take that for a change the tap made (the old kit's Play button passed this way).
+r = gate("dead-first", '<button id="p">Play</button><details><summary>More</summary><div><p>Body.</p></div></details><script>document.getElementById("p").onclick=function(){document.title="x"}</script>');
+check("n13 a dead button tapped first, next to a closed section, fails", r.status === 1 && /scripts off: 1 of 2 tap controls do nothing: button#p "Play"/.test(r.stderr), out(r));
+r = run([join(HERE, "page-check.mjs"), join(EX, "page.html"), join(TMP, "kit.png")]);
+check("n12 the kit page passes with scripts off, every text and control counted", full(r) && /\(scripts off\)/.test(r.stdout), out(r));
+r = run([join(HERE, "render.mjs"), join(TMP, "css-only.html"), join(TMP, "off.png"), "--width", "390", "--height", "844", "--mobile", "--scripts-off"]);
+check("r04 render --scripts-off renders", r.status === 0 && /390x844/.test(r.stdout), out(r));
 
 rmSync(TMP, { recursive: true, force: true });
 console.log(`${passed} passed, ${failed} failed`);

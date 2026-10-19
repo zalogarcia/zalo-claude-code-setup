@@ -6,6 +6,7 @@
 //   node render.mjs <in.html|in.svg> <out.png> [--width 1080] [--scale 1]
 //                   [--height N]         fixed viewport height (a phone screen); default: full page
 //                   [--mobile]           emulate a touch phone (use with --width 390 --scale 3)
+//                   [--scripts-off]      load the page with JavaScript disabled (Telegram's iPhone viewer)
 //                   [--fail-on-js-error] exit 1 when the page throws or logs a console error
 //                   [--timeout-ms N]     give up after N ms (default 75000); Chrome and its profile are always removed
 //
@@ -193,15 +194,30 @@ async function doRender(entry, input, out, opts) {
   const viewH = opts.height || 900;
   await client.send("Emulation.setDeviceMetricsOverride", { width, height: viewH, deviceScaleFactor: scale, mobile: !!opts.mobile }, s);
   if (opts.mobile) await client.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 }, s);
+  // Telegram's in-app viewer on iPhone runs CSS and blocks scripts (measured 2026-10-05).
+  // DevTools evaluation (opts.collect) still runs, so a caller can inspect and tap the page.
+  if (opts.scriptsOff) await client.send("Emulation.setScriptExecutionDisabled", { value: true }, s);
   const loaded = new Promise((res) => client.on((m) => { if (m.sessionId === s && m.method === "Page.loadEventFired") res(); }));
   await client.send("Page.navigate", { url: pathToFileURL(resolve(input)).href }, s);
   await Promise.race([loaded, client.closed, new Promise((r) => setTimeout(r, 15000))]);
-  await client.send("Runtime.evaluate", {
-    expression: `(async () => { await document.fonts.ready; const t0 = Date.now();
-      while (window.__digestReady === false && Date.now() - t0 < 8000) await new Promise(r => setTimeout(r, 50));
-      await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); return true; })()`,
-    awaitPromise: true,
-  }, s);
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  if (opts.scriptsOff) {
+    // With scripts off no promise in the page ever settles (Chrome answers "Promise was
+    // collected"), so poll a plain expression and wait on this side instead.
+    for (let i = 0; i < 60; i++) {
+      const r = await client.send("Runtime.evaluate", { expression: "document.readyState + '/' + document.fonts.status", returnByValue: true }, s);
+      if (r.result.value === "complete/loaded") break;
+      await sleep(50);
+    }
+    await sleep(120);
+  } else {
+    await client.send("Runtime.evaluate", {
+      expression: `(async () => { await document.fonts.ready; const t0 = Date.now();
+        while (window.__digestReady === false && Date.now() - t0 < 8000) await new Promise(r => setTimeout(r, 50));
+        await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); return true; })()`,
+      awaitPromise: true,
+    }, s);
+  }
   let height = viewH;
   let clipped = false;
   if (!opts.height) {
@@ -209,11 +225,13 @@ async function doRender(entry, input, out, opts) {
     height = Math.max(1, r.result.value);
     if (height * scale > MAX_PX) { height = Math.floor(MAX_PX / scale); clipped = true; }
     await client.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: scale, mobile: !!opts.mobile }, s);
-    await client.send("Runtime.evaluate", { expression: "new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))", awaitPromise: true }, s);
+    if (opts.scriptsOff) await sleep(120);
+    else await client.send("Runtime.evaluate", { expression: "new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))", awaitPromise: true }, s);
   }
   let collected;
   if (opts.collect) {
-    const c = await client.send("Runtime.evaluate", { expression: opts.collect, returnByValue: true, awaitPromise: true }, s);
+    const c = await client.send("Runtime.evaluate", { expression: opts.collect, returnByValue: true, awaitPromise: !opts.scriptsOff }, s);
+    if (c.exceptionDetails) jsErrors.push(`collect failed: ${c.exceptionDetails.exception?.description || c.exceptionDetails.text}`);
     collected = c.result.value;
     if (opts.trackRequests) await new Promise((r) => setTimeout(r, 300)); // let requests the taps caused show up
   }
@@ -231,6 +249,7 @@ function parseArgs(argv) {
     else if (a === "--scale") o.scale = Number(argv[++i]);
     else if (a === "--height") o.height = Number(argv[++i]);
     else if (a === "--mobile") o.mobile = true;
+    else if (a === "--scripts-off") o.scriptsOff = true;
     else if (a === "--fail-on-js-error") o.failOnJsError = true;
     else if (a === "--timeout-ms") o.timeoutMs = Number(argv[++i]);
     else if (a.startsWith("--")) throw new Error(`unknown flag ${a}`);
@@ -244,7 +263,7 @@ function parseArgs(argv) {
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   let args;
   try { args = parseArgs(process.argv.slice(2)); } catch (e) {
-    console.error(`render: ${e.message}\nusage: node render.mjs <in.html|svg> <out.png> [--width 1080] [--scale 1] [--height N] [--mobile] [--fail-on-js-error]`);
+    console.error(`render: ${e.message}\nusage: node render.mjs <in.html|svg> <out.png> [--width 1080] [--scale 1] [--height N] [--mobile] [--scripts-off] [--fail-on-js-error]`);
     process.exit(2);
   }
   if (!existsSync(args.input)) { console.error(`render: missing input ${args.input}`); process.exit(2); }

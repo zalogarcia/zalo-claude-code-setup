@@ -17,8 +17,9 @@ reviewer named once, no adjectives, no exclamation marks, no colon lists.
 ## LinkedIn messages (420 max)
 
 Written in 2026-09 as connection notes. Since 2026-09-22 a connection request carries NO
-note (option A), and these are the register for the one message that goes after the accept,
-and for an open profile message or an InMail.
+note (option A), and these are the register for the one message that goes after the accept
+(they were also the register for the open profile message and InMail until both lanes were
+retired on 2026-10-04, Zalo).
 
 > Hi Grant, saw Kimberly's review from June. You reached out to her yourself, almost
 > immediately. So you're the one on the phone. I trained a demo AI setter on your
