@@ -33,7 +33,7 @@ export function validate(spec) {
     errs.push("width must be a number from 320 to 4000 (pixels)");
   }
   const walk = (v, path) => {
-    if (typeof v === "string" && /[\u2012-\u2015]/.test(v)) errs.push(`${path}: em or en dash (Zalo's rule): use a comma, colon or 'to'`);
+    if (typeof v === "string" && /[\u2012-\u2015]/.test(v)) errs.push(`${path}: em or en dash (the house style): use a comma, colon or 'to'`);
     else if (Array.isArray(v)) v.forEach((x, i) => walk(x, `${path}[${i}]`));
     else if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) walk(x, `${path}.${k}`);
   };

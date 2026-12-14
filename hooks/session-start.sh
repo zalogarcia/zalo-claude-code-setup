@@ -15,10 +15,8 @@ META_RULE="${HOME}/.claude/META_RULE.md"
 content=$(cat "$META_RULE" 2>/dev/null) || exit 0
 [ -n "$content" ] || exit 0
 
-# Append the recurring-quirks cheat sheet (weekly audit 2026-07-19, P5): these
-# traps are all in memory but memory is pull-based and demonstrably not pulled
-# mid-task — 9 re-derivations in 8 sessions. Keep QUIRKS.md ruthlessly short;
-# it spends context every session. Prune quarterly.
+# Append QUIRKS.md, the short list of environment traps. Memory is read only when someone looks;
+# this is read every time. Keep it short: it spends context in every session.
 QUIRKS="${HOME}/.claude/QUIRKS.md"
 if [ -r "$QUIRKS" ]; then
   quirks=$(cat "$QUIRKS" 2>/dev/null) || quirks=""

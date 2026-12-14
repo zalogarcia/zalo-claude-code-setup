@@ -3,7 +3,7 @@
 
 Text is always the main output and goes first. This script decides whether an
 extra goes with it: a diagram, an HTML page, or nothing. The agent decides
-by itself with this rule and never asks Zalo which format he wants.
+by itself with this rule and never asks the reader which format they want.
 
 Usage:
   pick-format.py --lines N [--parts N --links N] [--steps N] [--timeline]
@@ -17,7 +17,7 @@ Counts describe the content, not the formatting:
   --steps      ordered steps (a plan or a procedure; with --timeline, events in time order)
   --rows       rows of a comparison table
   --findings   separate findings or items (an audit, a review)
-  --revisit    he will come back to it (a reference, a runbook, a plan to follow)
+  --revisit    the reader will come back to it (a reference, a runbook, a plan to follow)
   --kind       status | yesno | fact | explain | report | plan | audit | compare
   --repeats-text   the extra would only repeat the text (vetoes any extra)
 
@@ -25,7 +25,7 @@ The rule (the same one SKILL.md states):
   text only      a status, a yes or no, one fact, or a text under 6 lines
   + diagram      3+ parts with 2+ links, a before and after, or a timeline of 3+ steps
   + html page    6+ findings, 8+ plan steps, a table over 6 rows, a 40+ line report,
-                 or something he will come back to
+                 or something the reader will come back to
   both shapes    one extra only: the page, with the diagram inside it
   any extra that only repeats the text is rejected
 
@@ -70,7 +70,7 @@ def pick(lines, parts=0, links=0, steps=0, timeline=False, before_after=False, r
     if lines >= 40:
         h.append("a long report (%d lines)" % lines)
     if revisit:
-        h.append("a reference he will come back to")
+        h.append("a reference the reader will come back to")
 
     if d and h:
         out["verdict"] = "text+html"

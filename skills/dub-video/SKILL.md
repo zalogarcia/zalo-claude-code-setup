@@ -67,8 +67,8 @@ When the user says "init dub-video" or "add my elevenlabs key":
 4. Smoke test (no cost): `~/.claude/skills/dub-video/dub.sh ./anything.mp4 --dry-run`
 5. Confirm the key works (free, no dub created):
    ```bash
-   curl -s -H "xi-api-key: $ELEVENLABS_API_KEY" \
-     https://api.elevenlabs.io/v1/user/subscription | jq '{tier, character_count, character_limit}'
+   bash -c \
+     'curl -s -H "xi-api-key: $ELEVENLABS_API_KEY" https://api.elevenlabs.io/v1/user/subscription' | jq '{tier, character_count, character_limit}'
    ```
 
 ## Workflows

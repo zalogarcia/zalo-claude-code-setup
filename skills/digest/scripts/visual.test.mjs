@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // Tests for diagram.mjs, page-check.mjs and render.mjs.
 // Run: node ~/.claude/skills/digest/scripts/visual.test.mjs   (about 40 s: it renders in Chrome)
-import { spawnSync } from "node:child_process";
-import { mkdtempSync, writeFileSync, existsSync, rmSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { mkdtempSync, writeFileSync, existsSync, rmSync, readFileSync, copyFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -24,8 +25,8 @@ const flow = (rows, extra = {}) => ({ template: "flow", title: "T", rows, ...ext
 check("v01 good flow", validate(flow([[{ id: "a", label: "A" }], [{ id: "b", label: "B" }]])).length === 0);
 check("v02 missing title", validate({ template: "flow", rows: [[{ id: "a" }]] }).some((e) => /title/.test(e)));
 check("v03 unknown template", validate({ template: "pie", title: "T" }).some((e) => /template/.test(e)));
-check("v04 em dash refused", validate(flow([[{ id: "a", label: "A — B" }]])).some((e) => /dash/.test(e)));
-check("v05 en dash refused", validate(flow([[{ id: "a", label: "1–4" }]])).some((e) => /dash/.test(e)));
+check("v04 em dash refused", validate(flow([[{ id: "a", label: "A \u2014 B" }]])).some((e) => /dash/.test(e)));
+check("v05 en dash refused", validate(flow([[{ id: "a", label: "1\u20134" }]])).some((e) => /dash/.test(e)));
 check("v06 duplicate id", validate(flow([[{ id: "a" }], [{ id: "a" }]])).some((e) => /duplicate/.test(e)));
 check("v07 edge to unknown node", validate(flow([[{ id: "a" }]], { edges: [{ from: "a", to: "zz" }] })).some((e) => /unknown node zz/.test(e)));
 check("v08 five lanes refused", validate({ template: "sequence", title: "T", lanes: [1, 2, 3, 4, 5].map((i) => ({ id: `l${i}` })), messages: [{ from: "l1", to: "l2" }] }).some((e) => /at most 4/.test(e)));
@@ -52,7 +53,7 @@ writeFileSync(join(TMP, "crowded.json"), JSON.stringify(crowded));
 let r = run([join(HERE, "diagram.mjs"), join(TMP, "crowded.json"), join(TMP, "crowded.png")]);
 check("d-crowded warns and exits 1", r.status === 1 && /layout warning/.test(r.stderr), `${r.status} ${r.stderr}`);
 // a dash in the spec is a spec error (exit 2), nothing is rendered
-writeFileSync(join(TMP, "dash.json"), JSON.stringify(flow([[{ id: "a", label: "A — B" }]])));
+writeFileSync(join(TMP, "dash.json"), JSON.stringify(flow([[{ id: "a", label: "A \u2014 B" }]])));
 r = run([join(HERE, "diagram.mjs"), join(TMP, "dash.json"), join(TMP, "dash.png")]);
 check("d-dash exits 2", r.status === 2 && !existsSync(join(TMP, "dash.png")), `${r.status}`);
 // the intermediate html never overwrites a page with the same base name
@@ -68,9 +69,9 @@ check("p03 external stylesheet", staticChecks(base + '<link rel="stylesheet" hre
 check("p04 protocol-relative src", staticChecks(base + '<img src="//cdn.x/a.png">').length === 1);
 check("p05 css url()", staticChecks(base + "<style>body{background:url(https://x/y.png)}</style>").length === 1);
 check("p06 @import", staticChecks(base + '<style>@import "https://x/y.css";</style>').length === 1);
-check("p07 plain link allowed", staticChecks(base + '<a href="https://blackumbrella.app/trial">trial</a>').length === 0);
-check("p08 em dash in text", staticChecks(base + "<p>a — b</p>").some((f) => /dash/.test(f)));
-check("p09 dash inside a script is fine", staticChecks(base + "<script>const s='—'</script>").length === 0);
+check("p07 plain link allowed", staticChecks(base + '<a href="https://acme.example/trial">trial</a>').length === 0);
+check("p08 em dash in text", staticChecks(base + "<p>a \u2014 b</p>").some((f) => /dash/.test(f)));
+check("p09 dash inside a script is fine", staticChecks(base + "<script>const s='\u2014'</script>").length === 0);
 check("p10 missing viewport", staticChecks("<p>hi</p>").some((f) => /viewport/.test(f)));
 check("p11 network call", staticChecks(base + "<script>fetch('/x')</script>").some((f) => /network/.test(f)));
 check("p12 iframe", staticChecks(base + '<iframe src="a.html"></iframe>').some((f) => /iframe/.test(f)));
@@ -87,6 +88,36 @@ check("c03 page error fails", r.status === 1 && /boom/.test(r.stderr), `${r.stat
 r = run([join(HERE, "page-check.mjs")]);
 check("c04 no args exits 2", r.status === 2);
 
+// The stamp: written on PASS with the sha256 of the page, never on FAIL, and a failing
+// run removes an old one. A sender can check it and send a page only
+// with a stamp that matches its bytes.
+const stampOf = (p) => { try { return JSON.parse(readFileSync(`${p}.pagecheck.json`, "utf8")); } catch { return null; } };
+copyFileSync(join(EX, "page.html"), join(TMP, "stamped.html"));
+r = run([join(HERE, "page-check.mjs"), join(TMP, "stamped.html"), join(TMP, "stamped.png")]);
+const st = stampOf(join(TMP, "stamped.html"));
+check("s01 PASS writes a stamp with the page's sha256", r.status === 0 && st && st.tool === "page-check.mjs" && st.result === "PASS"
+  && st.sha256 === createHash("sha256").update(readFileSync(join(TMP, "stamped.html"))).digest("hex") && /stamp /.test(r.stdout), `${r.status} ${JSON.stringify(st)}`);
+check("s02 FAIL writes no stamp", !existsSync(join(TMP, "dead.html.pagecheck.json")) && !existsSync(join(TMP, "err.html.pagecheck.json")));
+writeFileSync(join(TMP, "dead.html.pagecheck.json"), JSON.stringify({ tool: "page-check.mjs", result: "PASS", sha256: "old" }));
+r = run([join(HERE, "page-check.mjs"), join(TMP, "dead.html"), join(TMP, "dead.png")]);
+check("s03 a failing run removes an old stamp", r.status === 1 && !existsSync(join(TMP, "dead.html.pagecheck.json")), `${r.status}`);
+// A page whose photos come only from a script (a JS map used as url() backgrounds).
+writeFileSync(join(TMP, "script-photos.html"), base + '<p>Plan</p><div class="ph" data-k="a"></div><script>const IMG={a:"data:image/gif;base64,R0lGODlhAQABAAAAACw="};document.querySelectorAll(".ph").forEach(function(d){d.style.backgroundImage="url(\'"+IMG[d.dataset.k]+"\')";d.textContent="Photo "+d.dataset.k})</script>');
+r = run([join(HERE, "page-check.mjs"), join(TMP, "script-photos.html"), join(TMP, "script-photos.png")]);
+check("s04 a page whose photos need a script fails and gets no stamp", r.status === 1 && !existsSync(join(TMP, "script-photos.html.pagecheck.json")), `${r.status} ${r.stderr}`);
+// The same shape with no caption text: only the picture count can catch it.
+const GIF = "data:image/gif;base64,R0lGODlhAQABAAAAACw=";
+writeFileSync(join(TMP, "photos-only.html"), base + `<style>.ph{width:90px;height:90px}</style><p>Plan with photos.</p><div class="ph" data-k="a"></div><div class="ph" data-k="b"></div><script>const IMG={a:"${GIF}",b:"${GIF}"};document.querySelectorAll(".ph").forEach(function(d){d.style.backgroundImage="url('"+IMG[d.dataset.k]+"')"})</script>`);
+r = run([join(HERE, "page-check.mjs"), join(TMP, "photos-only.html"), join(TMP, "photos-only.png")]);
+check("s05 pictures that exist only when scripts run fail", r.status === 1 && /2 of 2 images exist only when scripts run/.test(r.stderr) && !existsSync(join(TMP, "photos-only.html.pagecheck.json")), `${r.status} ${r.stderr}`);
+writeFileSync(join(TMP, "photos-static.html"), base + `<style>.ph{width:90px;height:90px;background-image:url("${GIF}")}</style><p>Plan with photos.</p><div class="ph"></div><img src="${GIF}" alt="p" width="20" height="20"><details><summary>More</summary><div class="ph"></div></details>`);
+r = run([join(HERE, "page-check.mjs"), join(TMP, "photos-static.html"), join(TMP, "photos-static.png")]);
+check("s06 pictures in the HTML and CSS pass, closed details included", r.status === 0 && stampOf(join(TMP, "photos-static.html")), `${r.status} ${r.stdout}${r.stderr}`);
+// A tap whose centre lands on an SVG icon (no click() there) taps the HTML element holding it.
+writeFileSync(join(TMP, "svg-tap.html"), base + '<p>Top.</p><details><summary style="display:block"><svg width="100%" height="40" viewBox="0 0 10 10"><rect width="10" height="10"/></svg></summary><p>Inside.</p></details>');
+r = run([join(HERE, "page-check.mjs"), join(TMP, "svg-tap.html"), join(TMP, "svg-tap.png")]);
+check("s07 a tap that lands on an SVG icon opens its summary", r.status === 0 && !/click is not a function/.test(r.stderr), `${r.status} ${r.stdout}${r.stderr}`);
+
 // render.mjs: phone mode size and bad usage
 r = run([join(HERE, "render.mjs"), join(EX, "page.html"), join(TMP, "phone.png"), "--width", "390", "--scale", "3", "--height", "844", "--mobile"]);
 check("r01 phone shot is 1170x2532", r.status === 0 && /1170x2532/.test(r.stdout), `${r.status} ${r.stdout}${r.stderr}`);
@@ -95,7 +126,7 @@ check("r02 missing out exits 2", r.status === 2);
 r = run([join(HERE, "render.mjs"), join(EX, "page.html"), join(TMP, "x.png"), "--width", "0"]);
 check("r03 bad width exits 2", r.status === 2);
 
-// QA round 1 regressions
+// more regressions
 const twoByTwo = flow([[{ id: "a", label: "A" }, { id: "b", label: "B" }], [{ id: "c", label: "C" }, { id: "d", label: "D" }]]);
 writeFileSync(join(TMP, "2x2.json"), JSON.stringify(twoByTwo));
 r = run([join(HERE, "diagram.mjs"), join(TMP, "2x2.json"), join(TMP, "2x2.png")]);
@@ -106,7 +137,7 @@ check("q02 string width is a spec error", r.status === 2 && /width must be a num
 writeFileSync(join(TMP, "dopen.html"), base + "<details open><summary>A</summary>a</details><details><summary>B</summary>b</details>");
 r = run([join(HERE, "page-check.mjs"), join(TMP, "dopen.html"), join(TMP, "dopen.png")]);
 check("q03 details open passes", r.status === 0 && /2 of 2 sections/.test(r.stdout), `${r.status} ${r.stdout}${r.stderr}`);
-// A splice that lands inside the template's header comment hides the whole page (2026-10-04).
+// A splice that lands inside the template's header comment hides the whole page.
 writeFileSync(join(TMP, "blank.html"), base + "<!-- a splice cut here <main><h1>Hidden</h1><p>All of it.</p>");
 r = run([join(HERE, "page-check.mjs"), join(TMP, "blank.html"), join(TMP, "blank.png")]);
 check("q04 a blank page fails", r.status === 1 && /0 characters of visible text/.test(r.stderr), `${r.status} ${r.stdout}${r.stderr}`);
@@ -133,7 +164,7 @@ const live = spawnSync("sh", ["-c", "pgrep -f digest-render- | wc -l"], { encodi
 const profilesAfter = spawnSync("sh", ["-c", "ls -d \"$TMPDIR\"digest-render-* 2>/dev/null | wc -l"], { encoding: "utf8" }).stdout.trim();
 check("q07 hung page times out and leaves nothing", r.status === 1 && /timed out/.test(r.stderr) && live === "0" && profilesAfter === profilesBefore, `${r.status} live=${live} profiles ${profilesBefore}->${profilesAfter}`);
 
-// QA round 2 regressions
+// more regressions
 writeFileSync(join(TMP, "sib.png"), "x");
 writeFileSync(join(TMP, "rel.html"), base + '<link rel="stylesheet" href="kit.css"><img src="sib.png"><script src="kit.js"></script>');
 check("q08 sibling-file references fail statically", staticChecks(base + '<img src="sib.png"><link rel="stylesheet" href="kit.css"><script src="kit.js"></script>').filter((f) => /points at a file outside the page/.test(f)).length === 3);
@@ -145,7 +176,7 @@ check("q12 poster after a data src is caught", staticChecks(base + '<video src="
 check("q13 css url to a sibling fails", staticChecks(base + "<style>body{background:url(bg.png)}</style>").length === 1);
 check("q14 svg url(#id) is fine", staticChecks(base + '<svg><rect fill="url(#g)"/></svg><style>.a{fill:url(#g)}</style>').length === 0);
 
-// QA round 3 regressions
+// more regressions
 const px = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
 check("q15 srcset of data URIs passes", staticChecks(base + `<img src="data:image/png;base64,${px}" srcset="data:image/png;base64,${px} 1x, data:image/png;base64,${px} 2x">`).length === 0);
 check("q16 new URL(location.href) in a script passes", staticChecks(base + "<script>var u = new URL(location.href); var o = URL.createObjectURL(new Blob([]));</script>").length === 0);
@@ -154,7 +185,7 @@ check("q18 url( in a style attribute to a sibling fails", staticChecks(base + '<
 
 check("q19 a commented-out img is ignored", staticChecks(base + '<!-- <img src="old.png"> --><p>x</p>').length === 0);
 
-// Scripts off (2026-10-05). Telegram's viewer on iPhone runs CSS and blocks scripts, so the gate
+// Scripts off. Some chat app viewers on iPhone run CSS and block scripts, so the gate
 // loads the page once more with JavaScript disabled and walks it by taps alone.
 const gate = (name, body) => {
   writeFileSync(join(TMP, `${name}.html`), base + body);
@@ -208,6 +239,79 @@ r = run([join(HERE, "page-check.mjs"), join(EX, "page.html"), join(TMP, "kit.png
 check("n12 the kit page passes with scripts off, every text and control counted", full(r) && /\(scripts off\)/.test(r.stdout), out(r));
 r = run([join(HERE, "render.mjs"), join(TMP, "css-only.html"), join(TMP, "off.png"), "--width", "390", "--height", "844", "--mobile", "--scripts-off"]);
 check("r04 render --scripts-off renders", r.status === 0 && /390x844/.test(r.stdout), out(r));
+
+// Layout: overflow at 390 and 1280 px.
+const VP = '<meta name="viewport" content="width=device-width, initial-scale=1"><style>body{margin:16px;font:16px/1.4 sans-serif}</style>';
+const layout = (name, body) => {
+  writeFileSync(join(TMP, `${name}.html`), VP + body);
+  return run([join(HERE, "page-check.mjs"), "--layout-only", join(TMP, `${name}.html`)]);
+};
+r = layout("lay-word", '<div style="width:120px;border:1px solid #000">Internationalization_configuration_documentation</div>');
+check("l01 a long word in a narrow card spills sideways ", r.status === 1 && /390 px: text "Internationalization[^"]*" spills \d+ px sideways/.test(r.stderr), out(r));
+r = layout("lay-ellipsis", '<div style="width:100px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">A badge label that is far too long</div>');
+check("l02 ellipsis text is a NOTE in --layout-only (deliberate in app list rows), not a failure",
+  r.status === 0 && /NOTE truncated 390 px: text "A badge[^"]*" is cut off by div/.test(r.stderr) && /truncated texts noted/.test(r.stdout), out(r));
+r = layout("lay-tall", '<div style="width:200px;height:40px">One line, then a second line, then a third line that does not fit in forty pixels.</div>');
+check("l03 text past a fixed height spills below", r.status === 1 && /spills \d+ px below or above/.test(r.stderr), out(r));
+r = layout("lay-wide", '<table style="width:900px"><tr><td>Wide table cell</td></tr></table>');
+check("l04 a table wider than the phone makes the page scroll sideways at 390 only",
+  r.status === 1 && /390 px: the page is 9\d\d px wide/.test(r.stderr) && !/1280 px: the page/.test(r.stderr), out(r));
+r = layout("lay-clean", '<h1 style="line-height:1;font-size:40px">Tight heading</h1>'
+  + '<pre style="overflow:auto;max-width:200px">a_very_long_code_line_that_scrolls_inside_its_own_box_and_is_fine()</pre>'
+  + '<div style="max-height:0;overflow:hidden">Closed accordion body</div>'
+  + '<span style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Screen reader only</span>'
+  + '<div style="width:200px;overflow-wrap:anywhere">Internationalization_configuration_documentation</div>'
+  + '<p>Plain paragraph text that wraps normally inside the body.</p>');
+check("l05 scrolling boxes, closed states, sr-only text, tight headings and wrapped words pass", r.status === 0 && /layout PASS/.test(r.stdout), out(r));
+r = layout("lay-svg", '<svg width="100" height="40" viewBox="0 0 100 40"><text x="0" y="25" font-size="16">A label far too long for the box</text></svg>');
+check("l06 SVG text cut by its svg box is reported", r.status === 1 && /cut off by svg/.test(r.stderr), out(r));
+r = run([join(HERE, "page-check.mjs"), "--layout-only"]);
+check("l07 --layout-only needs one page", r.status === 2, out(r));
+// closed details, placed pictures and an opt-out pass; a fixed height cut fails
+r = layout("lay-round1", '<details><summary>More</summary>Bare text in a closed section</details>'
+  + '<figure style="margin:0 16px"><img style="margin:0 -16px;width:calc(100% + 32px);height:40px;display:block" src="data:image/gif;base64,R0lGODlhAQABAAAAACw="></figure>'
+  + '<div style="position:relative;width:120px;height:60px;overflow:hidden"><img style="width:300px;height:200px" src="data:image/gif;base64,R0lGODlhAQABAAAAACw="></div>'
+  + '<div data-layout-ok style="width:80px;white-space:nowrap">A deliberately wide label here</div>');
+check("l09 closed details, full bleed and cropped pictures, and [data-layout-ok] pass", r.status === 0 && /layout PASS/.test(r.stdout), out(r));
+r = layout("lay-cut", '<div style="width:200px;height:22px;overflow:hidden">First line of text, then more words that wrap onto a second line</div>');
+check("l10 text cut by a fixed height with overflow hidden fails", r.status === 1 && /FAIL layout 390 px: text "First line[^"]*" is cut off by div .*fixed size/.test(r.stderr), out(r));
+// notes never hide a failure (own caps), and a cut by an outer fixed-height box is a failure
+r = layout("lay-many-notes", Array.from({ length: 13 }, (_, i) => `<div style="width:200px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Row ${i} preview text that is far too long for its row</div>`).join("")
+  + '<div style="width:80px">Internationalization_settings</div>');
+check("l13 thirteen ellipsis notes do not hide a spill after them", r.status === 1 && /FAIL layout 390 px: text "Internationalization_settings" spills/.test(r.stderr), out(r));
+r = layout("lay-outer-cut", '<div style="height:28px;overflow:hidden;width:220px"><div>Title line</div><div style="width:200px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Preview text that is far too long</div></div>');
+check("l14 an ellipsis line cut by an outer fixed-height row fails", r.status === 1 && /FAIL layout 390 px: text "Preview text[^"]*" is cut off by div .*fixed size/.test(r.stderr), out(r));
+// judged by what the reader loses: a list that scrolls under a clipped app shell
+const rows = (n, f) => Array.from({ length: n }, (_, i) => f(i)).join("");
+const shell = '<style>.shell{height:100vh;overflow:hidden;display:flex;flex-direction:column}.bar{height:30px;line-height:30px}.list{flex:1;overflow-y:auto;min-height:0}.r{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:30px}</style>';
+r = layout("lay-dash", shell + '<div class="shell"><div class="bar">Inbox</div><div class="list">' + rows(60, (i) => `<div class="r">Row ${i} preview text that is far too long to fit in a phone row</div>`) + "</div></div>");
+check("l15 ellipsis rows in a scrolling list under a clipped app shell are notes, not failures", r.status === 0 && /layout PASS \(\d+ truncated texts noted\)/.test(r.stdout), out(r));
+r = layout("lay-dash-plain", shell + '<div class="shell"><div class="list">' + rows(60, (i) => `<div>Row ${i} gypsy</div>`) + "</div></div>");
+check("l16 plain rows a list scrolls to are not cut by the shell above it", r.status === 0 && /layout PASS/.test(r.stdout), out(r));
+r = layout("lay-subtol", '<div style="height:20px;overflow:hidden;width:200px"><div style="line-height:24px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">A preview line that is far too long</div></div>');
+check("l17 an outer box trimming a clamped row by less than the tolerance keeps it a note", r.status === 0 && /truncated texts noted/.test(r.stdout), out(r));
+// reach is measured by a real scroll range, and the FAIL names the box that cut
+r = layout("lay-pre", '<div style="height:120px;overflow:hidden"><pre style="overflow-x:auto;margin:0">' + rows(20, (i) => `line ${i} of the pre block\n`) + "</pre></div>");
+check("l18 a box with overflow-x auto and nothing to scroll does not hide a fixed-height cut above it", r.status === 1 && /FAIL layout 390 px: text "line 0[^"]*" is cut off/.test(r.stderr), out(r));
+r = layout("lay-name", '<div class="rowcut" style="height:30px;overflow:hidden"><div class="card" style="overflow:hidden;border-radius:8px"><p style="margin:0">Long copy that wraps onto several lines in a narrow phone column of text here and more words.</p></div></div>');
+check("l19 the FAIL names the box that cut the text", r.status === 1 && /cut off by div\.rowcut/.test(r.stderr) && !/cut off by div\.card/.test(r.stderr), out(r));
+r = layout("lay-name2", '<div class="rowcut" style="height:12px;overflow:hidden"><div class="card" style="overflow:hidden;line-height:1"><p style="margin:0;font-size:24px">Heading text here</p></div></div>');
+check("l20 a box that trims a pixel is not named over the box that made the cut", r.status === 1 && /cut off by div\.rowcut/.test(r.stderr) && !/cut off by div\.card/.test(r.stderr), out(r));
+r = run([join(HERE, "page-check.mjs"), "--layout-only", "http://127.0.0.1:59391/app/inbox"]);
+check("l11 a URL nothing answers fails: the page was never measured", r.status === 1 && /did not load/.test(r.stderr), out(r));
+{
+  const portFile = join(TMP, "srv.port");
+  const srv = spawn(process.execPath, ["-e", `const s=require("http").createServer((q,a)=>{a.writeHead(404,{"content-type":"text/html"});a.end("<p>Not found</p>")});s.listen(0,"127.0.0.1",()=>require("fs").writeFileSync(${JSON.stringify(portFile)},String(s.address().port)))`], { stdio: "ignore" });
+  const t0 = Date.now();
+  while (!existsSync(portFile) && Date.now() - t0 < 20000) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+  const port = existsSync(portFile) ? readFileSync(portFile, "utf8") : "0";
+  r = run([join(HERE, "page-check.mjs"), "--layout-only", `http://127.0.0.1:${port}/missing`]);
+  srv.kill();
+  check("l12 an HTTP 404 page fails: the route never loaded", r.status === 1 && /answered HTTP 404/.test(r.stderr), out(r));
+}
+r = run([join(HERE, "page-check.mjs"), join(TMP, "lay-ellipsis.html"), join(TMP, "lay-ellipsis.png")]);
+check("l08 the full gate fails on layout too and writes no stamp",
+  r.status === 1 && /FAIL layout 390 px/.test(r.stderr) && !existsSync(join(TMP, "lay-ellipsis.html.pagecheck.json")), out(r));
 
 rmSync(TMP, { recursive: true, force: true });
 console.log(`${passed} passed, ${failed} failed`);

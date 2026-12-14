@@ -95,6 +95,7 @@ CLEAN = """### Verdict
 **Commands run:** `npx vitest run` -> 42 passed
 """
 
+CLEAN = CLEAN.rstrip() + "\n\nVERDICT: PASS\n"
 CONCERNS = CLEAN.replace("Assessment: PASS", "Assessment: PASS WITH CONCERNS (DB surface not live verified)")
 CONCERNS = CONCERNS.replace("**Status:** DONE", "**Status:** DONE_WITH_CONCERNS")
 
@@ -193,11 +194,11 @@ expect_nudge("tool_response as a plain string is parsed",
 expect_nudge("tool_response with several content blocks is parsed",
              agent_payload(CONCERNS, shape="nested"), ("ISSUES FOUND",))
 
-# --- 6b. defects found by the qa-agent audit of this change (2026-09-19) ----
+# --- 6b. edge cases ----
 # Each case below failed before the fix; they are the regression set.
 
 # the dispatch prompt sits beside the return in the real Agent result and must
-# never be read (measured: 266 of 266 real agent results carry a prompt key)
+# never be read
 real_shape = {
     "hook_event_name": "PostToolUse", "tool_name": "Task",
     "tool_input": {"subagent_type": "general-purpose"},
@@ -281,13 +282,24 @@ many = {"hook_event_name": "PostToolUse", "tool_name": "Task",
         "tool_response": {"content": [{"type": "text", "text": "chunk %d" % i}
                                       for i in range(12000)] + [
                               {"type": "text", "text": CONCERNS}]}}
-t0 = time.time()
+# CPU seconds of this process and the reaped hook subprocess, not wall time: a
+# slow parse costs CPU, and on a loaded machine the wall time of a
+# fast run could pass the bound.
+import resource as _resource  # noqa: E402
+
+
+def _cpu():
+    s, c = _resource.getrusage(_resource.RUSAGE_SELF), _resource.getrusage(_resource.RUSAGE_CHILDREN)
+    return s.ru_utime + s.ru_stime + c.ru_utime + c.ru_stime
+
+
+t0 = _cpu()
 code, out, err = run(many)
-elapsed = time.time() - t0
-check("12k content blocks finish well inside the 10s hook timeout (%.2fs)" % elapsed,
+elapsed = _cpu() - t0
+check("12k content blocks finish well inside the 10s hook timeout (%.2fs CPU)" % elapsed,
       code == 0 and elapsed < 5.0, "elapsed=%.2f code=%s" % (elapsed, code))
 
-# --- 6c. defects found by the round 2 re-audit (2026-09-19) ----------------
+# --- 6c. more edge cases ----------------
 
 for variant in ("PASS_WITH_CONCERNS", "PASS-WITH-CONCERNS", "PASS WITH CONCERN"):
     expect_nudge("Assessment %r is caught" % variant,
@@ -309,7 +321,7 @@ table_form = ("| Field | Value |\n| --- | --- |\n| Assessment | PASS WITH CONCER
 expect_nudge("a table-form Assessment cell is read",
              agent_payload(table_form), ("ISSUES FOUND",))
 
-table_clean = table_form.replace("| Assessment | PASS WITH CONCERNS |", "| Assessment | PASS |")
+table_clean = table_form.replace("| Assessment | PASS WITH CONCERNS |", "| Assessment | PASS |") + "\nVERDICT: PASS\n"
 expect_silent("a table-form clean pass with table-form evidence is silent",
               agent_payload(table_clean))
 
@@ -347,6 +359,104 @@ check("nudge names the three way consequence", "did not run" in n.lower())
 check("nudge forbids re dispatching the same audit", "re dispatch" in n.lower() or "redispatch" in n.lower())
 DASHES = "\u2012\u2013\u2014\u2015"  # figure, en, em, horizontal bar
 check("nudge carries no em or en dashes", not any(c in n for c in DASHES), repr(n[:120]))
+
+# --- 9. origin tags on findings -----------------
+# Every finding carries INTRODUCED or PRE-EXISTING; only INTRODUCED can block a
+# ship or start a fix round. A finding without the tag cannot be routed, so the
+# hook nudges, on BOTH qa-agent markers.
+ISSUES = """### Summary
+
+The diff adds a location switcher.
+
+### Findings
+
+**[HIGH] [INTRODUCED] Async: reply paints a stale location**
+
+- **Bug class**: async reply paints a stale location; sites: src/a.ts:40, src/b.ts:12
+- **What breaks**: a late answer overwrites the newer location
+- **Root cause**: src/a.ts:40
+- **Reproduction**: switch twice fast
+- **Fix**: guard with a request id
+
+**[MEDIUM] [PRE-EXISTING] Data: unbounded list query**
+
+- **Bug class**: unbounded query; sites: src/c.ts:7
+- **Root cause**: src/c.ts:7 (git blame: base commit 1a2b3c4)
+
+### Verdict
+
+- Total: 2 findings (Critical: 0, High: 1, Medium: 1, Low: 0)
+- INTRODUCED: 1 · PRE-EXISTING: 1
+- Assessment: FAIL
+
+## ISSUES FOUND
+
+**Status:** DONE_WITH_CONCERNS
+
+**Commands run:** `npx vitest run` -> 42 passed
+"""
+ISSUES = ISSUES.rstrip() + "\n\nVERDICT: FINDINGS critical=0 high=1 medium=0 low=0\n"
+expect_silent("ISSUES FOUND with every finding origin tagged is silent", agent_payload(ISSUES))
+
+untagged = ISSUES.replace("**[HIGH] [INTRODUCED] Async", "**[HIGH] Async")
+expect_nudge("ISSUES FOUND with an untagged finding is nudged", agent_payload(untagged),
+             ("origin tag", "INTRODUCED", "PRE-EXISTING", "git blame", "1 of 2"))
+
+all_untagged = (untagged.replace("**[MEDIUM] [PRE-EXISTING] Data", "**[MEDIUM] Data")
+                .replace("- INTRODUCED: 1 · PRE-EXISTING: 1\n", ""))
+expect_nudge("two untagged findings are counted", agent_payload(all_untagged), ("2 of 2",))
+
+tag_in_bullet = untagged.replace("- **Bug class**: async reply paints",
+                                 "- **Origin**: INTRODUCED (line added by this diff)\n- **Bug class**: async reply paints")
+expect_silent("an Origin bullet inside the finding counts as the tag", agent_payload(tag_in_bullet))
+
+lowercase_prose = untagged.replace("- **What breaks**: a late answer",
+                                   "- **What breaks**: introduced last week, a late answer")
+expect_nudge("lowercase prose 'introduced' is not a tag", agent_payload(lowercase_prose),
+             ("origin tag",))
+
+pass_low = CLEAN.replace("### Verdict",
+                         "### Findings\n\n**[LOW] Style: a redundant guard**\n\n- **Root cause**: src/a.ts:3\n\n### Verdict")
+expect_nudge("a clean pass carrying an untagged LOW finding is nudged", agent_payload(pass_low),
+             ("origin tag",))
+pass_low_tagged = pass_low.replace("**[LOW] Style", "**[LOW] [INTRODUCED] Style")
+expect_silent("a clean pass whose LOW finding is tagged stays silent", agent_payload(pass_low_tagged))
+
+expect_silent("an untagged finding in a live-test return is out of scope",
+              agent_payload(untagged.replace("## ISSUES FOUND", "## UI ISSUES FOUND")))
+expect_silent("an untagged finding quoted in a fenced block is ignored",
+              agent_payload("Prior round, for reference:\n\n```\n**[HIGH] Async: x**\n```\n\n" + ISSUES))
+
+both = CONCERNS.replace("### Verdict",
+                        "### Findings\n\n**[HIGH] Async: x**\n\n- **Root cause**: src/a.ts:3\n\n### Verdict")
+code, out, err = run(agent_payload(both))
+n = nudge_of(out) or ""
+check("a verdict mismatch and an untagged finding both land in one nudge",
+      "not a clean pass" in n.lower() and "origin tag" in n, repr(n[:200]))
+code, out, err = run(agent_payload(untagged))
+n = nudge_of(out) or ""
+check("the origin nudge carries no em or en dashes", n and not any(c in n for c in DASHES), repr(n[:120]))
+check("the origin nudge says pre-existing findings never start a fix round",
+      "fix round" in n, repr(n[:200]))
+
+# The verdict line: a return with none counts as no review
+print("verdict line")
+no_line = CLEAN.split("\n\nVERDICT:")[0]
+expect_nudge("a pass marker return with no verdict line is nudged", agent_payload(no_line),
+             ["VERDICT:", "no review at all"])
+expect_nudge("an issues marker return with no verdict line is nudged", agent_payload(ISSUES.split("\n\nVERDICT:")[0]),
+             ["VERDICT:", "no review at all"])
+expect_silent("a return with the verdict line is silent", agent_payload(CLEAN))
+expect_silent("FINDINGS in the qa-agent words is a verdict line", agent_payload(
+    no_line + "\n\nVERDICT: FINDINGS critical=0 high=0 medium=0 low=1"))
+expect_silent("BLOCKED and REEVALUATE are verdict lines too", agent_payload(no_line + "\n\nVERDICT: REEVALUATE"))
+expect_nudge("a bold verdict line is not the line", agent_payload(no_line + "\n\n**VERDICT: PASS**"), ["no review at all"])
+expect_nudge("a verdict line in a closed code fence is not the line", agent_payload(
+    no_line + "\n\n```\nVERDICT: PASS\n```"), ["no review at all"])
+expect_silent("a return with neither marker is left alone", agent_payload("Here is the summary. No marker at all."))
+code, out, err = run(agent_payload(no_line))
+n = nudge_of(out) or ""
+check("the verdict line nudge carries no em or en dashes", n and not any(c in n for c in DASHES), repr(n[:120]))
 
 print("-" * 60)
 print("passed %d, failed %d" % (PASSED, FAILED))

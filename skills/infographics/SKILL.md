@@ -1,6 +1,6 @@
 ---
 name: infographics
-description: Generate dense, text-heavy educational infographics via AI text-to-image — gpt-image-2, executed through the image-craft-expert agent. Encodes the 6 layout archetypes, 3 style presets, the quoted-string text-budget prompt architecture, and a mandatory read-back text audit. Use when the user says "make an infographic", "turn this into an infographic", "visualize this concept/framework", "visual cheat sheet", "diagram this idea", or hands over educational/marketing content to be turned into a shareable image. NOT for precise data charts (use the dataviz skill + real chart code) and NOT for video motion graphics (that's machine-editorial-broll). Replaces one-line "make an infographic about X" prompts that produce garbled text and generic layouts.
+description: Generate dense, text-heavy educational infographics via AI text-to-image — gpt-image-2, executed through the image-craft-expert agent. Encodes the 6 layout archetypes, 3 style presets, the quoted-string text-budget prompt architecture, and a mandatory read-back text audit. Use when the user says "make an infographic", "turn this into an infographic", "visualize this concept/framework", "visual cheat sheet", "diagram this idea", or hands over educational/marketing content to be turned into a shareable image. NOT for precise data charts (use real chart code) and NOT for video motion graphics. Replaces one-line "make an infographic about X" prompts that produce garbled text and generic layouts.
 ---
 
 Turn a concept, script, or document into a dense, legible, correctly-spelled infographic image — distill → spec → styled prompt → gpt-image-2 via `image-craft-expert` → read-back text audit.
@@ -11,11 +11,11 @@ Turn a concept, script, or document into a dense, legible, correctly-spelled inf
 - User hands over a framework, protocol, comparison, or lesson and wants a shareable image (course content, ad education, social posts, slide inserts)
 - A `/brainstorm` or content session produces a concept worth a visual one-pager
 
-Skip for: precise data charts (numbers/axes must be exact → `dataviz` skill + real chart code; AI-rendered charts are decorative fiction), motion-graphics slides for video (`machine-editorial-broll`), AI footage (`seedance`), single icons/assets (plain `image-craft-expert` dispatch, no infographic architecture needed).
+Skip for: precise data charts (numbers/axes must be exact → real chart code; AI-rendered charts are decorative fiction), AI footage (`seedance`), single icons/assets (plain `image-craft-expert` dispatch, no infographic architecture needed).
 
 ## Prerequisites
 
-- `OPENAI_API_KEY` set in the environment (the agent's gpt-image-2 call uses it via `OpenAI()`). If missing → `checkpoint:human-action` to set it; do not fall back to another model silently.
+- `OPENAI_API_KEY` ready: `[ -n "${OPENAI_API_KEY:-}" ] && echo ready`. If missing → `checkpoint:human-action` to set it; do not fall back to another model silently.
 
 ## The pipeline
 
@@ -89,7 +89,7 @@ Render all quoted text EXACTLY as written, spelled correctly, high contrast and 
 No extra words, no filler text, no lorem ipsum, no watermarks.
 ```
 
-Rules: regions in reading order (title → panels → bottom); one metaphor per panel described in one or two sentences; the fidelity clause is always the last line. Keep the full assembled prompt ≤ ~250 words — over-long prompts stretch render time and trip the API gateway (502) even when streaming (proven 2026-07-13); compress the style block before cutting content strings.
+Rules: regions in reading order (title → panels → bottom); one metaphor per panel described in one or two sentences; the fidelity clause is always the last line. Keep the full assembled prompt ≤ ~250 words — over-long prompts stretch render time and trip the API gateway (502) even when streaming ; compress the style block before cutting content strings.
 
 ## Dispatch template (Agent → `image-craft-expert`)
 
@@ -102,7 +102,7 @@ Generate an infographic with gpt-image-2 only. Skip your dual-model default and 
 ## Settings
 - model: gpt-image-2, size: 1536x1024 (landscape; use 1024x1536 only if a vertical was requested), n=1
 - the API call MUST stream: `stream=True, partial_images=2`, client `timeout=600.0` — non-streaming
-  images.generate drops the connection on dense infographic prompts (APIConnectionError; proven 2026-07-13)
+  images.generate drops the connection on dense infographic prompts (APIConnectionError)
 - output: <dir>/<slug>-v<N>.png
 
 ## Audit loop (mandatory)
@@ -127,7 +127,7 @@ Report: file path, archetype + preset used, audit result with denominator ("23/2
 - ❌ Must-render text left unquoted — it will be paraphrased or dropped
 - ❌ Cramming >~120 words into one image instead of splitting a series
 - ❌ Relaying the agent's success without Reading the PNG yourself (existence ≠ implementation)
-- ❌ Using this for data charts whose numbers must be exact — the model draws decorative fiction; use `dataviz`
+- ❌ Using this for data charts whose numbers must be exact — the model draws decorative fiction; use a real chart tool
 - ❌ Real logos, real product screenshots, real people — hallucinated; composite them in post instead
 - ❌ A 4th regen attempt on the same defect — restructure the text load instead (3+ Fixes Rule)
 
@@ -142,6 +142,5 @@ Report: file path, archetype + preset used, audit result with denominator ("23/2
 ## Pair with
 
 - **`image-craft-expert`** — the executor: prompt refinement + gpt-image-2 generation + audit loop
-- **`dataviz`** — when the ask is actually a precise chart from real data
-- **`machine-editorial-broll`** — branded motion-graphics slides for video; **`seedance`** — AI footage. This skill = static AI-generated images.
-- **`telegram` / `ghl-upload`** — delivering the finished PNGs
+- **`seedance`** — AI footage. This skill = static AI-generated images.
+- **`/ghl-upload`** — puts the finished PNGs in a GoHighLevel media library

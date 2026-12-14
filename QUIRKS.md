@@ -1,21 +1,16 @@
-# Environment Quirks (each one has cost a re-derivation before)
+# Environment Quirks (each one has cost a wrong turn before)
 
-- zsh exit codes: `cmd > /tmp/out 2>&1; echo $?` — never trust `$?` after a pipe; for tsc/build use the typecheck-and-build skill.
-- `status` is a RESERVED zsh variable — assignments silently no-op (caused a false 50-min stall alarm); pick another name.
-- cwd resets between Bash calls and relative `cd` compounds — use absolute paths in every command.
-- Telegram creds: `jq` them from `~/.claude/settings.local.json` (the telegram skill does this) — don't hunt env vars.
-- Python urllib/requests hits SSL cert errors on this Mac — use `curl` for HTTP in scripts.
-- Scripts in the scratchpad can't resolve a project's `node_modules` — run node from the project dir.
-- delta-agents monorepo: rebuild the shared package's dist before gateway/worker tests — stale dist = phantom type errors.
-- Long/background work (interactive sessions only; a headless bridge run keeps Bash and Agent calls in the foreground): `run_in_background: true` + completion notification or a DONE-marker file — foreground `sleep`/pgrep polling is blocked.
-- Playwright MCP writes screenshots to `.playwright-mcp/` under the project, not the scratchpad.
-- Git worktrees need a real `npm install` — never symlink the parent's `node_modules`.
-- Apply the additive migration BEFORE deploying code that reads the new schema (migrate-before-deploy).
-- Two failed guesses against an external API → the next action is a ground-truth probe (validate_only / dry-run / GET the live resource), never a third guess.
-- Formatter hooks rewrite ts/js/css/json on save — if an Edit fails "String not found", re-Read the file first (md/html are exempt).
-- git is read-only for subagents; destructive git ops (`reset --hard`, `checkout .`, `clean -f`, `stash`) are hook-blocked without explicit user approval.
-- Dual Homebrew: `/usr/local/bin` (Intel/Rosetta) precedes `/opt/homebrew/bin` (arm64/Metal) in PATH — bare tool names can resolve to CPU-only Intel builds (whisper-cli cost a ~50x-slower run, 2026-07-27). For compute-heavy CLIs, use the `/opt/homebrew/bin/...` absolute path and verify with `file $(command -v <tool>)` → must say arm64.
-- `find` on this Mac is bfs: relative dates like `-newermt "6 hours ago"` error out (a recency gate built on it silently checks nothing, 2026-09-26). Use `-mmin -360` / `-mtime`.
-- social-pace-guard blocks any Bash that pairs a social host with a fetch word or an interpreter reading a file that names one, heredoc edit scripts included (2026-09-26). To edit files that name social URLs, use the Edit tool, not a heredoc script. Never write `~/.claude/state/social-*` or the pacing config: owner only.
-- shell-mechanics-guard BLOCKS five zsh/BSD shapes that fail every time here, and its message carries the rewrite (2026-09-27): unquoted `===` or `[ a == b ]` (quote it, or `[[ ]]`), `timeout`/`gtimeout` (absent: `perl -e 'alarm shift; exec @ARGV or die "exec: $!"' 300 <cmd>`, exit 142 = timed out), unquoted `*`/`?` in `--opt=value` (`--include='*.ts'`), `${PIPESTATUS}` (always empty: `${pipestatus[1]}`), `for x in $SCALAR` (`${=VAR}` or an array). BSD sed here DOES accept `sed -n '10,+5p'`.
-- Scratch Postgres: use `eval "$(~/.claude/scripts/scratch-pg.sh start --name <x>)"` and `scratch-pg.sh stop --mine` (2026-10-13). The script sets LC_ALL, caches initdb, checks segment slots, registers the owner, uses fast shutdown, reaps dead owners before start, and exits 3 on shared-memory exhaustion. The prepared reaper LaunchAgent needs installation; reboot persistence of the shared-memory limit needs the owner's LaunchDaemon action. Rosetta accounting claims remain unverified.
+- Exit codes: `cmd > /tmp/out.log 2>&1; echo EXIT=$?`. Never trust `$?` after a pipe. For tsc and build use the `typecheck-and-build` skill.
+- zsh: `status` is a reserved variable. Pick another name.
+- The working directory can reset between Bash calls: use absolute paths.
+- Scripts in a temp folder cannot resolve a project's `node_modules`: run node from the project folder.
+- Git worktrees need a real `npm ci`. Never symlink the parent's `node_modules`.
+- Monorepos: rebuild a shared package before you run the tests that import it. A stale `dist` shows up as false type errors.
+- Headless runs (`claude -p`): keep Bash and Agent calls in the foreground. A background call is lost when the run ends.
+- Apply the additive migration BEFORE you deploy code that reads the new schema.
+- Two failed guesses against an external API: the next step is a probe that shows the truth (a dry run, or a GET of the live resource), never a third guess.
+- Formatter hooks rewrite ts, js, css and json files on save. If an Edit says "String not found", Read the file again.
+- git is read only for subagents. Destructive git operations (`reset --hard`, `checkout .`, `clean -f`, `stash`) are blocked by a hook without the user's approval.
+- macOS zsh shapes that fail every time: an unquoted `===`, `[ a == b ]`, `timeout` (use `python3 ~/.claude/scripts/run-timeout.py 300 <cmd>`), an unquoted `*` in `--opt=value`, `${PIPESTATUS}` (zsh has `${pipestatus[1]}`), `for x in $SCALAR` (use `${=VAR}`). `shell-mechanics-guard.py` catches them.
+- macOS `find` and `sed` are BSD: use `-mmin -360` for "in the last 6 hours", and `[[:<:]]word[[:>:]]` or perl for word edges.
+- Apple silicon with two Homebrews: `/usr/local/bin` holds Intel builds that run many times slower. Check with `file $(command -v <tool>)`.

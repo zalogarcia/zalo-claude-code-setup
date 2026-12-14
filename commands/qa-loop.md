@@ -6,8 +6,8 @@ Revision Gate that converges on a clean state. Each iteration runs a parallel, a
 
 @~/.claude/rules/agent-contracts.md
 @~/.claude/rules/gates.md
-@~/.claude/rules/verification-patterns.md
-@~/.claude/rules/anti-patterns.md
+@~/.claude/rules-ref/verification-patterns.md
+@~/.claude/rules-ref/anti-patterns.md
 
 ## Workflow
 
@@ -43,8 +43,7 @@ LOOP:
       API error) and their portions never ran. Resume the SAME run:
       Workflow(scriptPath, resumeFromRunId=<run id>) — cached agents replay
       free, only dead ones re-run. Does not consume an iteration. Never report
-      "clean" from an untrusted verdict (2026-07 audit: this exact false green
-      nearly shipped real bugs twice).
+      "clean" from an untrusted verdict (a dead agent is not a clean pass).
     - untrusted == false AND confirmed.length == 0 → BREAK, success (clean)
     - confirmed.length  > 0  → continue to Fix step (fix confirmed; `unverified`
       findings re-verify on the resumed/next audit — they are neither confirmed
@@ -91,7 +90,7 @@ LOOP:
 
 ### Detection backend (`qa-audit` workflow)
 
-The audit step delegates to `~/.claude/workflows/qa-audit.js` — fan-out across 6 bug dimensions (finders pinned `opus`) + 2-skeptic adversarial verification per finding, cross-model (repro skeptic on `fable`, false-positive skeptic on `opus` — verifier ≠ author). A finding is confirmed only if **neither** skeptic refutes it (uncertain → refuted), so the loop only ever fixes high-confidence bugs. The workflow is **read-only**: it never edits files. The Fix step below owns all mutations, kept sequential and minimal per `~/.claude/rules/when-to-parallelize.md` (no parallel implementation agents on shared files).
+The audit step delegates to `~/.claude/workflows/qa-audit.js` — fan-out across 6 bug dimensions (finders pinned `opus`) + 2-skeptic adversarial verification per finding, cross-model (repro skeptic on `fable`, false-positive skeptic on `opus` — verifier ≠ author). A finding is confirmed only if **neither** skeptic refutes it (uncertain → refuted), so the loop only ever fixes high-confidence bugs. The workflow is **read-only**: it never edits files. The Fix step below owns all mutations, kept sequential and minimal per `~/.claude/rules-ref/when-to-parallelize.md` (no parallel implementation agents on shared files).
 
 - Dynamic workflows are a research preview and may be disabled — the loop falls back to a single `qa-agent` automatically (no behavior change when off).
 - In default permission mode the first run prompts for approval; choose "don't ask again for qa-audit in this project" so it doesn't prompt every iteration.

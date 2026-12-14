@@ -1,109 +1,20 @@
-settings.json
-settings.local.json
-settings.json.backup*
-projects/
+.DS_Store
+__pycache__/
+node_modules/
 *.env
-credentials*
 *.key
 *.pem
-.git/
-.DS_Store
-.mcp.json
-backups/
-cache/
-chrome/
-debug/
-file-history/
-history.jsonl
-paste-cache/
-plans/
-plugins/
-session-env/
-sessions/
-shell-snapshots/
-stats-cache.json
-mcp-needs-auth-cache.json
-.usage-cache.json
-statsig/
-tasks/
-telemetry/
-usage-data/
-image-cache/
-orchestrator/.autopilot/
-orchestrator/.autopilot-stage-0-1-archive/
+credentials*
+settings.local.json
+*.bak*
 
-# Memory consolidation runtime state
-dreams/
-.last-cleanup
-
-# /plan runtime state
+# runtime state, when you work on this repo inside ~/.claude
+.autopilot*/
 .plan/
-
-# /autopilot runtime state
-.autopilot/
-
-# autopilot prior-run archives
-.autopilot.prev*
-
-# Claude Code internal runtime state
-daemon/
-daemon.log
-daemon.lock
-daemon.status.json
-jobs/
-
-# Archived deprecated subprojects (kept locally, not in repo)
-.archive/
-
-# runtime/junk (added 2026-07-11)
-.credentials.json
-.last-update-result.json
-*.dead-cloud-cluster-bak
-computer-use.lock
-daemon-auth*
-__pycache__/
-hooks/*.bak
-.claude/
-
-# skills.sh-managed symlinks → ~/.agents/skills (machine-specific, added 2026-07-20)
-skills/mediabunny
-skills/remotion-best-practices
-skills/remotion-captions
-skills/remotion-create
-skills/remotion-docs
-skills/remotion-interactivity
-skills/remotion-markup
-skills/remotion-render
-skills/remotion-saas
-skills/remotion-upgrade
-
-# Session/working state written by hooks — not part of the published setup
 HANDOFF.md
 PLAN.md
-hooks/.stop-state/
-hooks/state/
-
-# Commercial skills — NEVER publish. `ghl-account-copilot` is the paid product
-# sold at copymyaiagency.com/blueprint ($99, extension + skill); `ghl-build` and
-# `ghl-json` are its ancestors and give away the same design. This repo is
-# PUBLIC (zalo-claude-code-setup), so an untracked skill dir here is one
-# `git add -A` away from publishing the thing being sold. Ignored, not trusted
-# to a convention.
-skills/ghl-account-copilot/
-skills/ghl-build/
-skills/ghl-json/
-
-# runtime logs written by hooks and scripts (peer-refresh.log, stripe-actions.jsonl)
 logs/
-
-# private operational data, never for the public mirror (personal details, tenant ids, briefs)
-rail2-otp/
-/*-triage/
-clarity-pulls/
-token-canary-evidence/
-queued-briefs/
-a2p-partner/
-cloudflare/
-
-# social pacing gate runtime state (the ledger names hosts and actors; never commit)
-state/social-*
+state/
+projects/
+sessions/
+*.pagecheck.json

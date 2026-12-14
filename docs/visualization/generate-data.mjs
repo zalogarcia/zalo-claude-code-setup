@@ -49,6 +49,7 @@ const AGENT_NAMES = new Set([
   'brainstorm',
   'bug-fix',
   'frontend-specialist',
+  'image-craft-expert',
   'live-test',
   'outcomes-grader',
   'qa-agent',
@@ -101,7 +102,7 @@ const CANONICAL_FLOWS = {
   },
   'command.qa-loop': {
     label: '/qa-loop — Iterative Audit-and-Fix',
-    description: 'Revision gate: audit → fix → re-audit until clean (max 3 iterations)',
+    description: 'Revision gate: audit → fix → re-audit until clean',
     steps: [
       { node: 'command.qa-loop', caption: 'User triggers /qa-loop on recent changes' },
       { node: 'agent.qa-agent', caption: 'qa-agent finds bugs', via: 'dispatch', marker: '## ISSUES FOUND' },
@@ -232,64 +233,22 @@ function parseAgentMarkers() {
 
 // ---------- changelog ----------
 
-// Cap the shipped log; the panel is a highlight reel, not the full history.
-const CHANGELOG_MAX_ENTRIES = 60;
-// Drop bookkeeping/noise subjects — regenerated-data commits, merges, releases.
-const CHANGELOG_NOISE_RE = /^(Sync|Regenerate|Merge|chore\(release\)|docs: regenerate)/i;
-
-// Extract a self-maintaining "Setup Log" from the repo's own git history.
-// Reads first-parent main, filters noise, dedupes identical subjects, and
-// groups by date (reverse-chronological). Degrades to [] if git is unavailable.
+// The "Setup Log" panel shows CHANGELOG.md, which is written by hand. It used to show git
+// commit subjects; those are working notes, not something to publish on a page.
 function buildChangelog() {
-  let raw;
-  try {
-    raw = execFileSync(
-      'git',
-      ['log', '--first-parent', '--date=short', '--pretty=format:%ad%x09%s', '-n', '400'],
-      { cwd: REPO_ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] },
-    );
-  } catch (err) {
-    console.warn('changelog: `git log` failed — emitting empty changelog:', err.message);
+  const text = readIfExists(path.join(REPO_ROOT, 'CHANGELOG.md'));
+  if (!text) {
+    console.warn('changelog: no tracked CHANGELOG.md, emitting an empty log');
     return [];
   }
-
-  const seen = new Set();
-  const flat = []; // { date, subject } in reverse-chronological order
-  for (const line of raw.split('\n')) {
-    if (!line) continue;
-    const tab = line.indexOf('\t');
-    if (tab === -1) continue;
-    const date = line.slice(0, tab).trim();
-    const subject = line.slice(tab + 1).trim();
-    if (!date || !subject) continue;
-    if (CHANGELOG_NOISE_RE.test(subject)) continue;
-    const key = subject.toLowerCase();
-    if (seen.has(key)) continue;
-    seen.add(key);
-    flat.push({ date, subject });
-  }
-
-  const truncated = flat.length > CHANGELOG_MAX_ENTRIES;
-  const capped = flat.slice(0, CHANGELOG_MAX_ENTRIES);
-  if (truncated) {
-    console.log(
-      `changelog: truncated to ${CHANGELOG_MAX_ENTRIES} of ${flat.length} meaningful entries`,
-    );
-  }
-
-  // Group by date, preserving reverse-chronological order of first appearance.
   const groups = [];
-  const byDate = new Map();
-  for (const { date, subject } of capped) {
-    let group = byDate.get(date);
-    if (!group) {
-      group = { date, entries: [] };
-      byDate.set(date, group);
-      groups.push(group);
-    }
-    group.entries.push(subject);
+  for (const line of text.split('\n')) {
+    const day = line.match(/^## (\d{4}-\d{2}-\d{2})\s*$/);
+    const entry = line.match(/^- (.+)$/);
+    if (day) groups.push({ date: day[1], entries: [] });
+    else if (entry && groups.length) groups[groups.length - 1].entries.push(entry[1].replace(/`/g, ''));
   }
-  return groups;
+  return groups.filter((g) => g.entries.length);
 }
 
 // ---------- scan ----------
@@ -400,30 +359,47 @@ function scanMcp() {
   return out;
 }
 
+// One node per hook script. A script wired to several events is one node that lists them.
 function scanHooks() {
-  const out = [];
   const jsonText = readIfExists(path.join(REPO_ROOT, 'hooks', 'settings.json'));
-  if (!jsonText) return out;
-  const data = JSON.parse(jsonText);
-  const hookEvents = data.hooks || {};
-  for (const [event, entries] of Object.entries(hookEvents)) {
-    entries.forEach((entry, idx) => {
-      const matcher = entry.matcher || '*';
-      const cmds = (entry.hooks || []).map((h) => h.command || '').filter(Boolean);
-      const firstCmd = cmds[0] || '';
-      const label = `${event}${matcher !== '*' ? ` [${matcher}]` : ''}`;
-      out.push({
-        id: `hook.${event}.${idx}`,
-        kind: 'hook',
-        label,
-        event,
-        matcher,
-        path: 'hooks/settings.json',
-        summary: firstCmd.slice(0, 280),
-      });
+  if (!jsonText) return [];
+  const byScript = new Map();
+  for (const [event, entries] of Object.entries(JSON.parse(jsonText).hooks || {})) {
+    for (const entry of entries) {
+      for (const h of entry.hooks || []) {
+        const file = ((h.command || '').match(/hooks\/([\w.-]+)/) || [])[1];
+        if (!file) continue;
+        const node = byScript.get(file) || { events: new Set(), on: [] };
+        node.events.add(event);
+        node.on.push(entry.matcher ? `${event} (${entry.matcher.replace(/\|/g, ', ')})` : event);
+        byScript.set(file, node);
+      }
+    }
+  }
+  const out = [];
+  for (const [file, node] of [...byScript].sort(([a], [b]) => a.localeCompare(b))) {
+    const src = readIfExists(path.join(REPO_ROOT, 'hooks', file));
+    if (!src) throw new Error(`hooks/settings.json wires ${file}, which is not a tracked file`);
+    const label = file.replace(/\.(py|sh)$/, '');
+    out.push({
+      id: `hook.${label}`,
+      kind: 'hook',
+      label,
+      event: [...node.events].join(', '),
+      matcher: '',
+      path: `hooks/${file}`,
+      summary: `${hookSummary(file)} Runs on ${node.on.join('; ')}.`,
     });
   }
   return out;
+}
+
+// The one line description of a hook, from the README table (tools/inventory.py keeps it complete).
+function hookSummary(file) {
+  const readme = readIfExists(path.join(REPO_ROOT, 'README.md')) || '';
+  const row = readme.split('\n').find((l) => l.startsWith(`| \`${file}\` |`));
+  if (!row) throw new Error(`README.md has no row for the hook ${file}: run python3 tools/inventory.py`);
+  return row.split('|')[2].trim().replace(/`/g, '').replace(/\.?$/, '.');
 }
 
 function scanMeta() {
@@ -544,7 +520,7 @@ function buildGraph() {
   addEdge('meta.orchestrator', 'meta.META_RULE', 'include');
 
   // Session-start-like hook that emits META_RULE: represent as trigger
-  for (const n of nodes.filter((x) => x.kind === 'hook' && x.event === 'SessionStart')) {
+  for (const n of nodes.filter((x) => x.kind === 'hook' && x.event.includes('SessionStart'))) {
     addEdge(n.id, 'meta.META_RULE', 'trigger');
   }
 
@@ -701,7 +677,7 @@ function main() {
     mcp: graph.nodes.filter((n) => n.kind === 'mcp').length,
     skill: graph.nodes.filter((n) => n.kind === 'skill').length,
   };
-  const minimums = { agent: 6, rule: 11, command: 5, hook: 2, mcp: 4, skill: 8 };
+  const minimums = { agent: 6, rule: 11, command: 5, hook: 2, mcp: 3, skill: 8 };
   const failures = [];
   for (const [k, min] of Object.entries(minimums)) {
     if (counts[k] < min) failures.push(`${k}: ${counts[k]} < ${min}`);

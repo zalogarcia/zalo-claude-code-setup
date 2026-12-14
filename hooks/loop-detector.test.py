@@ -282,7 +282,7 @@ def main():
     )
     check("14: rci success resets like plain success", all(nudge_of(r) is None for r in results))
 
-    # 15. QA 2026-08-01: pathless one-liners must not collapse into one
+    # 15. pathless one-liners must not collapse into one
     #     bare-head shape — but identical pathless commands still count.
     d = fresh_dir(); dirs.append(d)
     results = drive(
@@ -299,7 +299,7 @@ def main():
     results = drive([pre_bash('python3 -c "import missing_module"')] * 4, d)
     check("15b: identical pathless command still fires", nudge_of(results[3]) is not None)
 
-    # 16. QA 2026-08-01: curl against env-var endpoints — different vars are
+    # 16. curl against env-var endpoints — different vars are
     #     different shapes; the same var repeatedly is a real 2-Strike.
     d = fresh_dir(); dirs.append(d)
     results = drive(
@@ -323,7 +323,7 @@ def main():
     n = nudge_of(results[2])
     check("16b: same env-var endpoint (boolean-flag rewrites) fires 2-Strike", n is not None and "2-Strike" in n)
 
-    # 17. QA 2026-08-01: passing verification behind wrappers still resets
+    # 17. passing verification behind wrappers still resets
     #     edit counters (timeout 120 npm test, bash -c 'npm test').
     for wrapped in ("timeout 120 npm test", "timeout -k 5 30 npm test", "bash -c 'npm test'"):
         d = fresh_dir(); dirs.append(d)
@@ -339,7 +339,7 @@ def main():
         )
         check(f"17: `{wrapped}` resets edit counters", all(nudge_of(r) is None for r in results))
 
-    # 18. QA 2026-08-01: git -C <dir> — the dir is not the subcommand;
+    # 18. git -C <dir> — the dir is not the subcommand;
     #     different subcommands stay distinct, one subcommand still fires.
     d = fresh_dir(); dirs.append(d)
     results = drive(
@@ -357,7 +357,7 @@ def main():
     n = nudge_of(results[3])
     check("18b: repeated git -C push fires with real subcommand in shape", n is not None and "git push" in n)
 
-    # 19. QA 2026-08-01: corrupt-but-typed state entries are dropped on load
+    # 19. corrupt-but-typed state entries are dropped on load
     #     (self-heal) — detection keeps working, state file gets repaired.
     d = fresh_dir(); dirs.append(d)
     seeded = os.path.join(d, f"{SESSION}.json")
@@ -382,7 +382,7 @@ def main():
     nudges = [i for i, r in enumerate(results) if nudge_of(r)]
     check("20: nudges age out of the cap window", nudges == [3, 7, 27])
 
-    # 21. QA 2026-08-01: SIGINT while blocked on stdin -> still exit 0, silent.
+    # 21. SIGINT while blocked on stdin -> still exit 0, silent.
     import signal
 
     env = dict(os.environ, LOOP_DETECTOR_STATE_DIR=fresh_dir())
@@ -399,7 +399,7 @@ def main():
     out, _err = p.communicate(timeout=5)
     check("21: SIGINT -> exit 0, no output", p.returncode == 0 and not out.strip())
 
-    # --- P10: python "ghost edit" detector (audit 2026-08-28) ----------------
+    # --- P10: python "ghost edit" detector ----------------
     GHOST_CMD = (
         "python3 - <<'PY'\n"
         "s = open('/tmp/app.ts').read()\n"

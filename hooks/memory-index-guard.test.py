@@ -14,11 +14,11 @@ HOOK = os.path.join(os.path.dirname(os.path.abspath(__file__)), "memory-index-gu
 ALLOW, BLOCK = 0, 2
 passed = failed = 0
 
-# The two real memory index directories on this Mac. Used ONLY as path strings
+# Two memory index directories. Used ONLY as path strings
 # in Write payloads, which the hook never reads from disk, so the real files
 # are never opened for writing and never modified by this suite.
-REAL_DEV = "/Users/zalo/.claude/projects/-Users-zalo-dev/memory/MEMORY.md"
-REAL_HOME = "/Users/zalo/.claude/projects/-Users-zalo/memory/MEMORY.md"
+REAL_DEV = "/Users/alex/.claude/projects/-Users-alex-dev/memory/MEMORY.md"
+REAL_HOME = "/Users/alex/.claude/projects/-Users-alex/memory/MEMORY.md"
 
 
 def run(payload, raw=False) -> tuple:
@@ -113,7 +113,7 @@ def index_of_exactly(target_bytes):
 TMP = tempfile.mkdtemp(prefix="memory-index-guard-test-")
 
 
-def guarded_file(slug="-Users-zalo-dev", name="MEMORY.md", content=None):
+def guarded_file(slug="-Users-alex-dev", name="MEMORY.md", content=None):
     d = os.path.join(TMP, "home", ".claude", "projects", slug, "memory")
     os.makedirs(d, exist_ok=True)
     p = os.path.join(d, name)
@@ -166,10 +166,10 @@ check(
 # --------------------------------------------------------------------------
 print("\nTHE COMPACTION CASE: an over-budget file being fixed must pass")
 
-# The real 2026-09-21 incident: 24,790 bytes on disk, compacted to 17,140.
+# An oversized index on disk, compacted below the budget.
 fat = index_of_exactly(24790)
 lean = index_of_exactly(17140)
-p_fat = guarded_file(slug="-Users-zalo-compaction", content=fat)
+p_fat = guarded_file(slug="-Users-alex-compaction", content=fat)
 print(f"  (on disk {len(fat.encode()):,}B, writing {len(lean.encode()):,}B)")
 check(
     "24,790B file + 17,140B compacted Write is ALLOWED",
@@ -262,7 +262,7 @@ check(
 # --------------------------------------------------------------------------
 print("\nEdit computes the RESULT from disk, not from the payload")
 
-p_edit = guarded_file(slug="-Users-zalo-edit", content=UNDER)
+p_edit = guarded_file(slug="-Users-alex-edit", content=UNDER)
 check(
     "an Edit whose result is over budget is blocked",
     edit_payload(p_edit, entry(0), entry(0) + "\n" + ("- [pad](p.md) - pad\n" * 200)),
@@ -288,7 +288,7 @@ check(
 
 # replace_all: every copy is replaced, so the size math must use every copy.
 rep_src = HEADER + "\n".join("- [Dup](dup.md) - short" for _ in range(600)) + "\n"
-p_rep = guarded_file(slug="-Users-zalo-replaceall", content=rep_src)
+p_rep = guarded_file(slug="-Users-alex-replaceall", content=rep_src)
 check(
     "replace_all that inflates every line is blocked",
     edit_payload(p_rep, "- [Dup](dup.md) - short", "- [Dup](dup.md) - " + "w" * 40, replace_all=True),
@@ -307,7 +307,7 @@ check(
 )
 
 print("\nMultiEdit applies its edits in sequence")
-p_multi = guarded_file(slug="-Users-zalo-multi", content=UNDER)
+p_multi = guarded_file(slug="-Users-alex-multi", content=UNDER)
 check(
     "MultiEdit whose cumulative result is over budget is blocked",
     multiedit_payload(
@@ -358,7 +358,7 @@ check(
 )
 check(
     "a NON-MEMORY.md file inside a memory directory is untouched",
-    write_payload(guarded_file(name="delta-agents-notes.md"), OVER),
+    write_payload(guarded_file(name="shop-app-notes.md"), OVER),
     ALLOW,
 )
 check(
@@ -375,31 +375,31 @@ check(
     "a relative file_path is resolved against cwd and still guarded",
     {
         "tool_name": "Write",
-        "cwd": os.path.join(TMP, "home", ".claude", "projects", "-Users-zalo-dev", "memory"),
+        "cwd": os.path.join(TMP, "home", ".claude", "projects", "-Users-alex-dev", "memory"),
         "tool_input": {"file_path": "MEMORY.md", "content": OVER},
     },
     BLOCK,
     "RULE 1, total size",
 )
 
-print("\nboth real memory directories on this Mac are recognised")
+print("\nboth memory directories are recognised")
 # Write payloads only: the hook never opens these for writing, so the real
 # files are not modified. Content is synthetic and never reaches disk.
 check(
-    "-Users-zalo-dev is recognised",
+    "-Users-alex-dev is recognised",
     write_payload(REAL_DEV, OVER),
     BLOCK,
-    "-Users-zalo-dev/memory/MEMORY.md",
+    "-Users-alex-dev/memory/MEMORY.md",
 )
 check(
-    "-Users-zalo is recognised",
+    "-Users-alex is recognised",
     write_payload(REAL_HOME, OVER),
     BLOCK,
-    "-Users-zalo/memory/MEMORY.md",
+    "-Users-alex/memory/MEMORY.md",
 )
 check(
     "a tilde path into a real memory dir is expanded and recognised",
-    write_payload("~/.claude/projects/-Users-zalo-dev/memory/MEMORY.md", OVER),
+    write_payload("~/.claude/projects/-Users-alex-dev/memory/MEMORY.md", OVER),
     BLOCK,
     "RULE 1, total size",
 )
@@ -443,7 +443,7 @@ else:
 # --------------------------------------------------------------------------
 print("\nfail OPEN on anything this guard cannot compute")
 
-p_missing = os.path.join(TMP, "home", ".claude", "projects", "-Users-zalo-gone", "memory", "MEMORY.md")
+p_missing = os.path.join(TMP, "home", ".claude", "projects", "-Users-alex-gone", "memory", "MEMORY.md")
 check("an Edit against a MISSING file fails open", edit_payload(p_missing, "a", "b" * 40000), ALLOW)
 check(
     "an Edit whose old_string is NOT FOUND fails open",
@@ -493,16 +493,13 @@ for label, raw_payload in [
 
 # --------------------------------------------------------------------------
 print("\nan unreadable (binary/undecodable) index fails open")
-p_bin = guarded_file(slug="-Users-zalo-binary")
+p_bin = guarded_file(slug="-Users-alex-binary")
 with open(p_bin, "wb") as fh:
     fh.write(b"\xff\xfe\x00\x01 not utf-8 at all \xff")
 check("an Edit against an undecodable file fails open", edit_payload(p_bin, "a", "b" * 40000), ALLOW)
 
 # --------------------------------------------------------------------------
-# The PostToolUse half (2026-09-22). Every session here runs bypass-permissions
-# mode, where the harness tells the model to prefer Bash for file changes, so
-# the tool that actually bloats the index is the one the PreToolUse half cannot
-# see. This half reads disk after the fact and nudges. It must NEVER block.
+# The PostToolUse half: an index that grew through Bash.
 print("\nthe PostToolUse audit half")
 
 AUDIT_TMP = tempfile.mkdtemp(prefix="memory-index-audit-test-")

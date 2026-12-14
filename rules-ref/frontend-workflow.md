@@ -1,6 +1,6 @@
 # Frontend Workflow (Opt-In) — on-demand reference
 
-Demoted from always-loaded CLAUDE.md 2026-07-19 (zero invocations across a 37-session audit week). Read this when the work is genuinely UI-design-heavy: a new page, a component-library piece, a visual redesign. Skip for trivial copy/style tweaks or one-line CSS fixes.
+Read this when the work is genuinely UI-design-heavy: a new page, a component-library piece, a visual redesign. Skip for trivial copy/style tweaks or one-line CSS fixes.
 
 ## The pipeline
 

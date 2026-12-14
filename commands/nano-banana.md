@@ -1,13 +1,13 @@
 ---
 name: nano-banana
-description: Generates AI images with the nano-banana CLI (Gemini 3.1 Flash default, Pro available). Use only when the user explicitly asks for nano-banana or Gemini. Every other image request goes to gpt-image-2 (image-craft-expert, infographics, yt-thumbnail).
+description: Generates AI images with the nano-banana CLI (Gemini 3.1 Flash default, Pro available). Use only when the user explicitly asks for nano-banana or Gemini. Every other image request goes to gpt-image-2 (image-craft-expert, infographics).
 ---
 
 # nano-banana
 
 AI image generation CLI. Default model: Gemini 3.1 Flash Image Preview (Nano Banana 2).
 
-> **HARD GATE — NOT for Zalo-brand deliverables.** Thumbnails, infographics, and any Zalo Kabche / client-facing content are **gpt-image-2 only** (standing preference, 2026-07-15; the brand skills encode it). This CLI is for non-brand/experimental generation only. If a brand skill (`yt-thumbnail`, `infographics`, `image-craft-expert`) applies, use it instead of this command.
+> For brand work (thumbnails, infographics, client images) prefer the `infographics` skill or the `image-craft-expert` agent. Use this CLI for quick and experimental images.
 
 ## /init - First-Time Setup
 

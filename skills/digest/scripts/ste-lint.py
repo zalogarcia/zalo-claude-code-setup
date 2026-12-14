@@ -214,7 +214,7 @@ def parse_units(text):
             cur = ["item", no, [stripped[m.end():].strip()]]
             continue
         if cur is not None:
-            # A line break after a finished sentence starts a new paragraph: Telegram shows every
+            # A line break after a finished sentence starts a new paragraph: a chat app shows every
             # line break. A markdown line that wraps mid-sentence, or an indented line, continues.
             prev = cur[2][-1]
             last_word = (prev.split() or [""])[-1].lower()

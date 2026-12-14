@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Agent model guard regressions. Fixtures stay inside this worktree."""
+"""Agent model guard regressions. Fixtures stay in a temp folder."""
 import importlib.util
 import json
 import os
@@ -33,10 +33,9 @@ def iso(offset=0):
     return datetime.fromtimestamp(NOW + offset, timezone.utc).isoformat()
 
 
-with tempfile.TemporaryDirectory(prefix=".agent-model-test-", dir=ROOT) as tmp:
+with tempfile.TemporaryDirectory(prefix="agent-model-test-") as tmp:
     home = Path(tmp)
-    state = home / ".claude/state/model-limits.json"
-    state.parent.mkdir(parents=True)
+    (home / ".claude").mkdir()
     transcript = home / "session.jsonl"
     settings = home / ".claude/settings.json"
     settings.write_text('{"model":"opus"}')
@@ -48,14 +47,7 @@ with tempfile.TemporaryDirectory(prefix=".agent-model-test-", dir=ROOT) as tmp:
                 "transcript_path": str(transcript)}
 
     def evaluate(data=None):
-        return guard.evaluate(payload() if data is None else data, now=NOW, state_path=state)
-
-    def snapshot(blocked=True, until=3600, **extra):
-        # Shape confirmed against bridge/model-limits.mjs writeModelLimits.
-        value = {"updatedAt": iso(), "active": "fixture@example.com",
-                 "models": {"fable": {"blocked": blocked, "until": iso(until), "percent": 100}}}
-        value.update(extra)
-        state.write_text(json.dumps(value))
+        return guard.evaluate(payload() if data is None else data, now=NOW)
 
     def result(text, offset=0, tool="Agent", is_error=False, **extra):
         inputs = {
@@ -73,27 +65,18 @@ with tempfile.TemporaryDirectory(prefix=".agent-model-test-", dir=ROOT) as tmp:
         value.update(extra)
         transcript.write_text(json.dumps(call) + "\n" + json.dumps(value) + "\n")
 
-    check("missing state and transcript", evaluate(), "")
-    snapshot()
+    check("missing transcript", evaluate(), "")
+    result("You've reached your Fable limit")
     for agent in sorted(guard.FABLE_PINNED):
         message = evaluate(payload(agent))
-        check(f"{agent} held on state wall", bool(message), True)
-        check(f"{agent} offers cross-family route", "cross-family Codex" in message, True)
+        check(f"{agent} held on a Fable limit", bool(message), True)
+        check(f"{agent} says how to go on", "pass it explicitly" in message, True)
     for model in ("opus", "fable", "sonnet"):
         check(f"explicit {model} remains deliberate", evaluate(payload(model=model)), "")
     check("Task is guarded", bool(evaluate({**payload(), "tool_name": "Task"})), True)
     check("unrelated tool", evaluate({**payload(), "tool_name": "Bash"}), "")
     check("other pinned custom agent", evaluate(payload("live-test")), "")
     check("fork unchanged", evaluate(payload("fork")), "")
-    snapshot(blocked=False)
-    check("false wall", evaluate(), "")
-    snapshot(until=-1)
-    check("expired state", evaluate(), "")
-    snapshot(active=None)
-    check("unattributed state", evaluate(), "")
-    for raw in ("no json", "[]", "null", '{"models":null}', '{"models":{"fable":null}}'):
-        state.write_text(raw)
-        check(f"malformed state {raw}", evaluate(), "")
     for text in ("You've reached your Fable limit", "Fable API error 429", "Fable rate_limit exceeded"):
         result(text)
         check(f"recent tool result: {text}", bool(evaluate()), True)
@@ -135,11 +118,14 @@ with tempfile.TemporaryDirectory(prefix=".agent-model-test-", dir=ROOT) as tmp:
         process = subprocess.run([sys.executable, str(HOOK)], input=raw, text=True, capture_output=True)
         check(f"CLI fails open {raw}", (process.returncode, process.stderr, process.stdout), (0, "", ""))
     # CLI wall timestamps must be current rather than the deterministic unit clock.
-    state.write_text(json.dumps({"active":"fixture@example.com", "models":{"fable":{
-        "blocked":True, "until":"2099-01-01T00:00:00Z"}}}))
+    call = {"type": "assistant", "timestamp": datetime.now(timezone.utc).isoformat(), "message": {"content": [
+        {"type": "tool_use", "id": "agent-1", "name": "Agent", "input": {"subagent_type": "qa-agent"}}]}}
+    wall = {"type": "user", "timestamp": datetime.now(timezone.utc).isoformat(), "message": {"content": [
+        {"type": "tool_result", "tool_use_id": "agent-1", "content": "You've reached your Fable limit"}]}}
+    transcript.write_text(json.dumps(call) + "\n" + json.dumps(wall) + "\n")
     process = subprocess.run([sys.executable, str(HOOK)], input=json.dumps(payload()), text=True, capture_output=True)
     check("CLI blocks with exit 2", process.returncode, 2)
-    check("CLI cross-family message", "cross-family Codex" in process.stderr, True)
+    check("CLI says how to go on", "pass it explicitly" in process.stderr, True)
     check("CLI never rewrites input", process.stdout, "")
     if original_home is None:
         os.environ.pop("HOME", None)

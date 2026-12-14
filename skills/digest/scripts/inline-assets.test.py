@@ -55,7 +55,7 @@ check("10 no args exits 2", r.returncode == 2)
 r = subprocess.run(["node", os.path.join(HERE, "page-check.mjs"), out, os.path.join(T, "o.png")], capture_output=True, text=True)
 check("11 inlined page passes page-check except the remote img", r.returncode == 1 and "external img src: http://127.0.0.1:9/a.png" in r.stderr and "points at a file" not in r.stderr, r.stderr)
 
-# QA round 3 regressions
+# more regressions
 os.makedirs(os.path.join(T, "css"), exist_ok=True)
 w("css/kit2.css", "body{background:url(bg2.png)}")
 w("css/bg2.png", b"\x89PNG-css-bg", "wb")

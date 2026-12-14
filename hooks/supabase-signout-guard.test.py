@@ -3,7 +3,7 @@
 
 Run: python3 ~/.claude/hooks/supabase-signout-guard.test.py
 Must stay green: this is a PreToolUse hook on Bash, Write and Edit, and a
-broken one either blocks every call or lets the 2026-09-29 sign out through.
+broken one either blocks every call or lets a global sign out through.
 
 The suite tests the hook that sits NEXT TO it (so a worktree copy is tested in
 the worktree). SIGNOUT_GUARD_HOOK=<path> points it at another file, which is
@@ -119,48 +119,48 @@ def check(label, payload, expect, marker=None):
         print(f"  PASS  {label}")
 
 
-INCIDENT = """import { createClient } from "@supabase/supabase-js";
+GLOBAL_RIG = """import { createClient } from "@supabase/supabase-js";
 const admin = createClient(url, SERVICE_ROLE_KEY, { auth: { persistSession: false } });
 const { data: link } = await admin.auth.admin.generateLink({
   type: "magiclink", email: "admin@example.com",
 });
 const sb = createClient(url, ANON_KEY, { auth: { persistSession: false } });
 await sb.auth.verifyOtp({ type: "magiclink", token_hash: link.properties.hashed_token });
-const r = await fetch(`${url}/functions/v1/embed-transcripts`, { method: "POST" });
+const r = await fetch(`${url}/functions/v1/rebuild-index`, { method: "POST" });
 console.log(r.status);
 await sb.auth.signOut();
 """
 
-LOCAL_RIG = INCIDENT.replace(
+LOCAL_RIG = GLOBAL_RIG.replace(
     "await sb.auth.signOut();", "await sb.auth.signOut({ scope: 'local' });"
 )
 
 print("supabase-signout-guard tests\n")
 
 # ---------------------------------------------------------------------------
-print("regression: the 2026-09-29 incident shape")
+print("regression: a script that signs out globally")
 check(
-    "Write of /tmp/ob-lesson-fix/reembed.mjs ending in signOut() is blocked",
-    write("/tmp/ob-lesson-fix/reembed.mjs", INCIDENT),
+    "Write of /tmp/rig/reembed.mjs ending in signOut() is blocked",
+    write("/tmp/rig/reembed.mjs", GLOBAL_RIG),
     BLOCK,
     "every session of that account",
 )
 check(
     "the block message names the fix: scope 'local' or drop the session",
-    write("/tmp/ob-lesson-fix/reembed.mjs", INCIDENT),
+    write("/tmp/rig/reembed.mjs", GLOBAL_RIG),
     BLOCK,
     "drop the session",
 )
 check(
     "the same rig as a node heredoc in Bash is blocked",
-    bash("node --input-type=module <<'EOF'\n" + INCIDENT + "EOF\necho done"),
+    bash("node --input-type=module <<'EOF'\n" + GLOBAL_RIG + "EOF\necho done"),
     BLOCK,
     "scope: 'local'",
 )
 check(
     "the same rig written by cat heredoc to a scratch file is blocked",
-    bash("mkdir -p /tmp/ob-lesson-fix && cat > /tmp/ob-lesson-fix/reembed.mjs <<'EOF'\n"
-         + INCIDENT + "EOF"),
+    bash("mkdir -p /tmp/rig && cat > /tmp/rig/reembed.mjs <<'EOF'\n"
+         + GLOBAL_RIG + "EOF"),
     BLOCK,
 )
 
@@ -307,11 +307,11 @@ check("MultiEdit of a /tmp rig, second edit introduces signOut()",
 check("NotebookEdit of a scratch notebook with sign_out()",
       nbedit("/tmp/rig.ipynb", "sb.auth.sign_out()"), BLOCK)
 check("Write in a repo's scripts/ folder is blocked",
-      write(os.path.join(REPO, "scripts", "reembed.mjs"), INCIDENT), BLOCK)
+      write(os.path.join(REPO, "scripts", "reembed.mjs"), GLOBAL_RIG), BLOCK)
 check("Write at a repo root (not app source) is blocked",
-      write(os.path.join(REPO, "rig.mjs"), INCIDENT), BLOCK)
+      write(os.path.join(REPO, "rig.mjs"), GLOBAL_RIG), BLOCK)
 check("Write under apps/x/scripts/ is blocked (scratch dir wins)",
-      write(os.path.join(REPO, "apps", "web", "scripts", "x.ts"), INCIDENT), BLOCK)
+      write(os.path.join(REPO, "apps", "web", "scripts", "x.ts"), GLOBAL_RIG), BLOCK)
 check("Write of an extensionless scratch file with a node shebang",
       write("/tmp/rig", "#!/usr/bin/env node\nawait sb.auth.signOut()\n"), BLOCK)
 check("Write of a scratch .html page calling signOut()",
@@ -370,8 +370,8 @@ check("curl logout?scope=local",
 check("requests.post logout with params scope local",
       bash("python3 - <<'EOF'\nrequests.post(f\"{u}/auth/v1/logout\", params={\"scope\": \"local\"})\nEOF"),
       ALLOW)
-check("Write of the incident rig with scope local",
-      write("/tmp/ob-lesson-fix/reembed.mjs", LOCAL_RIG), ALLOW)
+check("Write of the rig with scope local",
+      write("/tmp/rig/reembed.mjs", LOCAL_RIG), ALLOW)
 check("Swift / Dart style local scope",
       write("/tmp/rig.ts", "await supabase.auth.signOut(scope: SignOutScope.local)\n"),
       ALLOW)
@@ -387,7 +387,7 @@ print("\nallow: mentions that are not calls")
 check("grep for signOut() in a repo",
       bash('grep -rn "signOut()" src/'), ALLOW)
 check("rg for an escaped pattern",
-      bash("rg -n 'auth\\.signOut\\(\\)' ~/dev/90-day-cmaa-game-app/src"), ALLOW)
+      bash("rg -n 'auth\\.signOut\\(\\)' ~/code/shop-app/src"), ALLOW)
 check("git log -S for the call",
       bash("git log -S 'signOut()' --oneline | head"), ALLOW)
 check("git commit -m naming the call",
@@ -407,7 +407,7 @@ check("Write of a markdown note quoting the call",
             "```js\n// NEVER end with sb.auth.signOut(): see below.\nawait sb.auth.signOut();\n```\n"),
       ALLOW)
 check("node script with a brief argument (argv is data)",
-      bash("node ~/dev/claude-telegram-bridge/bg.mjs \"fix the rig that called sb.auth.signOut()\""),
+      bash("node ~/code/agent-runner/run.mjs \"fix the rig that called sb.auth.signOut()\""),
       ALLOW)
 check("python script fed a heredoc (stdin is data)",
       bash("python3 /tmp/check.py <<'EOF'\nsb.auth.signOut()\nEOF"), ALLOW)
@@ -444,10 +444,10 @@ check("a curl body that only mentions the call",
       bash("curl -s -X POST https://api.example.com/msg -d 'text=never call signOut() in a rig'"),
       ALLOW)
 check("a script with a prose argument",
-      bash("~/.claude/scripts/peer-ask.sh zalo-os -m 'did the rig call sb.auth.signOut()?'"),
+      bash("./ask.sh my-app -m 'did the rig call sb.auth.signOut()?'"),
       ALLOW)
 check("a peer message via tmux send-keys",
-      bash("tmux send-keys -t zalo-os -l '[from x] the rig called sb.auth.signOut()'"), ALLOW)
+      bash("tmux send-keys -t my-app -l '[from x] the rig called sb.auth.signOut()'"), ALLOW)
 check("httpie query param scope==local",
       bash("http POST https://x.supabase.co/auth/v1/logout scope==local apikey:k"), ALLOW)
 check("a node one-liner that checks a file for the quoted name",
@@ -463,7 +463,7 @@ check("a logout route that is not GoTrue",
 # ---------------------------------------------------------------------------
 print("\nallow: ordinary commands and payloads")
 check("ls", bash("ls -la /tmp"), ALLOW)
-check("npm test", bash("cd /Users/zalo/dev/zalo-os && npm test"), ALLOW)
+check("npm test", bash("cd /Users/alex/code/my-app && npm test"), ALLOW)
 check("git status", bash("git status --short"), ALLOW)
 check("node -e with nothing auth related",
       bash("node -e 'console.log(1 + 1)'"), ALLOW)
@@ -475,15 +475,28 @@ check("empty stdin fails open", "", ALLOW)
 check("non-object JSON fails open", "[1, 2]", ALLOW)
 check("Bash with no command", {"tool_name": "Bash", "tool_input": {}}, ALLOW)
 check("Write of this suite is exempt",
-      write(os.path.join(HERE, "supabase-signout-guard.test.py"), INCIDENT), ALLOW)
+      write(os.path.join(HERE, "supabase-signout-guard.test.py"), GLOBAL_RIG), ALLOW)
 check("Write of the hook itself is exempt",
-      write(os.path.join(HERE, "supabase-signout-guard.py"), INCIDENT), ALLOW)
+      write(os.path.join(HERE, "supabase-signout-guard.py"), GLOBAL_RIG), ALLOW)
 
 # ---------------------------------------------------------------------------
 print("\nnesting and bounded time")
 check("three levels of nested substitution still block",
       bash("echo \"$(echo \"$(echo \"$(node -e 'await sb.auth.signOut()')\")\")\""), BLOCK)
 import time as _time  # noqa: E402
+import resource as _resource  # noqa: E402
+
+
+def _cpu():
+    """CPU seconds of this process plus its finished children. The bounded time
+    cases below measure CPU, not wall time: they guard against quadratic parsing,
+    which costs CPU, while a loaded machine stretched
+    the wall time of a fast hook past the bound."""
+    s = _resource.getrusage(_resource.RUSAGE_SELF)
+    c = _resource.getrusage(_resource.RUSAGE_CHILDREN)
+    return s.ru_utime + s.ru_stime + c.ru_utime + c.ru_stime
+
+
 
 for label, payload in (
     ("60 levels of nested $( ) with a trigger",
@@ -495,9 +508,9 @@ for label, payload in (
     ("a 3 MB heredoc body",
      bash("node <<'EOF'\n" + ("const a = 1;\n" * 250000) + "await sb.auth.signOut()\nEOF")),
 ):
-    t0 = _time.time()
+    t0 = _cpu()
     rc, _err, _ctx = run(payload)
-    dt = _time.time() - t0
+    dt = _cpu() - t0
     if dt < 4.0 and rc in (0, 2):
         passed += 1
         print(f"  PASS  {label} ({dt:.2f}s, exit {rc})")
@@ -506,7 +519,7 @@ for label, payload in (
         print(f"  FAIL  {label}: {dt:.2f}s, exit {rc}")
 
 # ---------------------------------------------------------------------------
-# QA round 1 (2026-09-29), finding MEDIUM: shlex is quadratic on a long
+# shlex is quadratic on a long
 # token, so a 1 MB inline command ran past the 10 s hook timeout. A stage
 # over the tokenizer cap is classified from its head word and the verdict
 # must still be right, fast.
@@ -528,9 +541,9 @@ for label, payload, expect in (
     ("a 1 MB node -e with scope local is allowed",
      bash("node -e '" + BIG + " await sb.auth.signOut({ scope: \"local\" })'"), ALLOW),
 ):
-    t0 = _time.time()
+    t0 = _cpu()
     rc, err, ctx = run(payload)
-    dt = _time.time() - t0
+    dt = _cpu() - t0
     want = 2 if expect == BLOCK else 0
     if dt < 4.0 and rc == want and (expect != ALLOW or not ctx):
         passed += 1
@@ -561,7 +574,7 @@ def _outcome(fn, s):
         return "ValueError"
 
 
-_rng = _random.Random(20260929)
+_rng = _random.Random(7)
 _alphabet = ["a", "b", "=", " ", "\t", "\n", "'", '"', "\\", "$", "#", "|", ";"]
 _mismatch = None
 if _linear is None:
@@ -579,7 +592,7 @@ else:
     failed += 1
     print(f"  FAIL  the linear tokenizer differs from shlex.split on {_mismatch}")
 
-# QA round 1, finding LOW: any 'local' string in the arguments counted as a
+# any 'local' string in the arguments counted as a
 # local scope, so a fallback or an unrelated key let a global scope through.
 print("\nlocal must be the scope's own value")
 check("scope: opts.scope || 'local' is blocked",
@@ -614,7 +627,7 @@ check("python options= keyword with scope local is allowed",
 check("scope 'local' with a comment inside the call is allowed",
       write("/tmp/rig.mjs", "await sb.auth.signOut({ scope: 'local' /* rig only */ });\n"), ALLOW)
 
-# QA round 2 (2026-09-29). auth-js 2.101 signOut(options = { scope: 'global' })
+# auth-js 2.101 signOut(options = { scope: 'global' })
 # destructures { scope } from its argument, so signOut('local') gets undefined
 # and admin.signOut(jwt, scope = 'global') ends every session. Only the admin
 # form takes the scope positionally (second argument).
@@ -657,7 +670,7 @@ check("python admin sign_out(jwt, scope=\"local\") is allowed",
 check("python admin sign_out(jwt, \"local\") in a scratch rig is allowed",
       write("/tmp/sog-rig.py", "sb.auth.admin.sign_out(jwt, \"local\")\n"), ALLOW)
 
-# QA round 3. auth-js reads the client form's FIRST argument only and the
+# auth-js reads the client form's FIRST argument only and the
 # admin form's SECOND only (GoTrueClient.js _signOut({ scope } = ...),
 # GoTrueAdminApi.js signOut(jwt, scope = 'global')); a local options object
 # anywhere else was proven to send scope=global.
@@ -743,7 +756,7 @@ check("python dict(scope=\"local\", **opts) is blocked (a spread can override)",
 check("{ scope: 'local' } as any in the wrong argument is still blocked",
       write("/tmp/rig.ts", "await sb.auth.signOut(jwt, { scope: 'local' } as any);\n"), BLOCK)
 
-# QA round 2, three slow paths on implausible but cheap-to-fix inputs.
+# three slow paths on implausible but cheap-to-fix inputs.
 print("\npathological shapes: right verdict, bounded time")
 for label, payload, expect in (
     ("10000 pipeline stages of cat after a trigger",
@@ -754,14 +767,14 @@ for label, payload, expect in (
      bash("node -e '" + "x = 1<<n;\n" * 10000 + "await sb.auth.signOut()'"), BLOCK),
     ("399 bare signOut() calls in a 4 MB scratch Write",
      write("/tmp/rig.mjs", ("const a = 1;\n" * 800 + "signOut();\n") * 399), BLOCK),
-    ("a 100k digit run before a redirect of signOut() (QA round 3)",
+    ("a 100k digit run before a redirect of signOut()",
      bash("echo '" + "1" * 100000 + " sb.auth.signOut()' > /tmp/rig.mjs"), BLOCK),
-    ("250000 VAR=x prefixes before a node -e signOut() (QA round 3)",
+    ("250000 VAR=x prefixes before a node -e signOut()",
      bash("A=1 " * 250000 + "node -e 'await sb.auth.signOut()'"), BLOCK),
 ):
-    t0 = _time.time()
+    t0 = _cpu()
     rc, err, ctx = run(payload)
-    dt = _time.time() - t0
+    dt = _cpu() - t0
     want = 2 if expect == BLOCK else 0
     if dt < 4.0 and rc == want and (expect != ALLOW or not ctx):
         passed += 1
@@ -772,7 +785,7 @@ for label, payload, expect in (
 
 # ---------------------------------------------------------------------------
 print("\nmessage hygiene")
-rc, err, _ = run(write("/tmp/rig.mjs", INCIDENT))
+rc, err, _ = run(write("/tmp/rig.mjs", GLOBAL_RIG))
 for label, ok in (
     ("block message says a global sign out ends every session, including the owner's",
      "a global sign out ends every session of that account, including the owner's" in err),

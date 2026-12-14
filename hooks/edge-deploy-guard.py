@@ -1,23 +1,23 @@
 #!/usr/bin/env python3
-"""PreToolUse guard for mcp__supabase__deploy_edge_function.
+"""
+PreToolUse guard for mcp__supabase__deploy_edge_function.
 
-The MCP deploy tool passes file content as a JSON string and DOUBLES every
-backslash in it. Source that is correct on disk arrives in prod corrupted:
+The MCP deploy tool can pass file content as a JSON string and DOUBLE every
+backslash in it. Source that is correct on disk then arrives corrupted:
 
-    "\\n"        -> literal \\n text, so SSE frames never terminate
-    "\\uD83D"    -> literal \\uD83D text instead of the emoji
-    /\\{\\{x\\}\\}/g  -> regex that can never match
+    "\\n"          -> literal \\n text, so SSE frames never terminate
+    "\\uD83D"      -> literal \\uD83D text instead of the emoji
+    /\\{\\{x\\}\\}/g  -> a regex that can never match
 
-Measured 2026-08-05 in 90-day-cmaa-game-app: demo-chat deployed this way took
-31 prospect messages and returned 0 AI replies for ~7 hours. The version
-number bumped cleanly, so nothing downstream looked wrong -- only pulling the
-deployed content back or watching runtime behavior revealed it.
+The version number bumps cleanly, so nothing looks wrong until you read the
+deployed content back or watch the function run.
 
 This guard blocks the deploy when any file's content contains a backslash and
 points at the CLI, which uploads byte-exact from disk. Files with no backslash
-are unaffected by the bug and pass through.
+pass through.
 
 Exit 0 = allow. Exit 2 = block (stderr is shown to Claude).
+Tests: python3 ~/.claude/hooks/edge-deploy-guard.test.py
 """
 
 import json
@@ -102,8 +102,7 @@ def main() -> None:
         "",
         "Then VERIFY before claiming success: pull the deployed content back "
         "with mcp__supabase__get_edge_function and confirm the backslashes are "
-        "single. A version bump alone is not proof -- that is exactly the "
-        "check that missed the 2026-08-05 demo-chat outage.",
+        "single. A version bump alone is not proof.",
     ]
 
     print("\n".join(lines), file=sys.stderr)

@@ -11,8 +11,8 @@ For trivial single-file edits, skip /plan and just write the change. The verific
 @~/.claude/rules/agent-contracts.md
 @~/.claude/rules-ref/plan-verification.md
 @~/.claude/rules-ref/engineering-principles.md
-@~/.claude/rules/anti-patterns.md
-@~/.claude/rules/questioning.md
+@~/.claude/rules-ref/anti-patterns.md
+@~/.claude/rules-ref/questioning.md
 
 ## Invocation
 

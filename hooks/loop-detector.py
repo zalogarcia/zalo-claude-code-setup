@@ -1,50 +1,37 @@
 #!/usr/bin/env python3
-"""Loop detector — mechanizes the 3+ Fixes Rule and the 2-Strike Probe Rule
-from ~/.claude/rules/problem-solving.md (prose rules measured skipped under
-momentum; hooks fired 4/4 in the 2026-07 audits).
+"""
+Loop detector: mechanizes the 3+ Fixes Rule and the 2-Strike Probe Rule
+from ~/.claude/rules-ref/problem-solving.md.
 
 What it detects
 ---------------
 A) Repeated same-shape Bash failures. Commands are normalized to a "shape":
    head (basename of first non-wrapper token; +subcommand for
    git/npm/npx/gh/supabase/docker/cargo, +script for `npm run`) plus the
-   sorted set of path-looking tokens. Rewritten flags/args with the same
-   head+paths are the SAME shape — the measured incident was ~6 slightly
-   rewritten n8n expressions, not identical retries. When a command has no
-   subcommand and no path tokens (`python3 -c ...`, `curl "$VAR"`), the
-   first two non-flag args are appended as a discriminator so unrelated
-   one-liners don't collapse into one shape (QA finding 2026-08-01) —
-   trade-off: rewritten pathless variants regroup only if their leading
-   args match.
+   sorted set of path-looking tokens. Rewritten flags and args with the same
+   head and paths are the SAME shape. When a command has no subcommand and no
+   path tokens (`python3 -c ...`, `curl "$VAR"`), the first two non-flag args
+   are appended so unrelated one-liners do not collapse into one shape.
    - >=3 consecutive failures of one shape -> 3+ Fixes nudge
    - >=2 consecutive failures of an API-shaped command (curl/wget/http* or a
      URL in the command) -> 2-Strike Probe nudge
 B) Edit spiral: >=4 Edit/Write/MultiEdit calls to the same file since the
    last PASSING verification-class Bash command (npm/npx/node/python3/pytest/
-   vitest/tsc/deno/cargo/go/make/vercel/supabase — also recognized behind
-   wrappers like `timeout 120 npm test` and inside `bash -c '...'`). A pass
-   resets ALL edit counters. *.md/*.markdown/*.mdx files are exempt.
+   vitest/tsc/deno/cargo/go/make/vercel/supabase, also behind wrappers like
+   `timeout 120 npm test` and inside `bash -c '...'`). A pass resets ALL edit
+   counters. *.md, *.markdown and *.mdx files are exempt.
 
-Empirical basis (Claude Code CLI 2.1.220, captured 2026-08-01; samples kept
-at state/loop-detector/payload-samples.jsonl — PostToolUse and PreToolUse
-payloads captured live)
----------------------------------------------------------------------------
+How failures are counted
+------------------------
 - PostToolUse fires ONLY when a tool call succeeds. A failing Bash command
-  (sh -c 'exit 3', curl exit 7) produces NO PostToolUse event at all, and
-  the success payload carries no exit-code field. Informational non-zero
-  exits (grep no-match, diff differing) DO fire, with
-  tool_response.returnCodeInterpretation set.
-- Therefore failures are counted on PreToolUse: each attempt of a shape
-  increments its counter; a PostToolUse success of that shape resets it.
-  N prior attempts with no success in between = N failures, known at the
-  Pre of attempt N+1 — which is exactly when the nudge is injected.
-- Feedback rail: hookSpecificOutput.additionalContext reaches the model on
-  BOTH PreToolUse (with permissionDecision "allow" — non-blocking) and
-  PostToolUse (verified live with marker hooks on both events). exit 2 +
-  stderr also works on both but blocks/errors the call; we deliberately
-  nudge instead of block.
-- tool_response.interrupted=True (when a Post fires at all) un-counts the
-  attempt; interrupted commands never count as failures.
+  produces no PostToolUse event, and the success payload has no exit code.
+- So failures are counted on PreToolUse: each attempt of a shape increments its
+  counter; a PostToolUse success of that shape resets it. N prior attempts with
+  no success in between = N failures, known at the Pre of attempt N+1, which is
+  exactly when the nudge is injected.
+- The nudge is hookSpecificOutput.additionalContext, which reaches the model on
+  both events. It never blocks and never answers a permission prompt for you.
+- tool_response.interrupted=True un-counts the attempt.
 
 Anti-nag: each key fires once at its threshold, re-arms after REARM more
 failures (escalated wording), resets fully on success; global cap of
@@ -52,16 +39,12 @@ CAP_MAX nudges per CAP_WINDOW tracked tool calls per session.
 
 Tuning: the constants right below. State: one small JSON per session under
 state/loop-detector/ (override dir with LOOP_DETECTOR_STATE_DIR for tests);
-files older than 48h are opportunistically deleted; corrupt or
-foreign-written state entries are dropped on load (self-heal).
+files older than 48h are deleted; corrupt state entries are dropped on load.
 
-Tests: python3 ~/.claude/hooks/loop-detector.test.py  (must stay green
-before touching ~/.claude/settings.json wiring).
+Tests: python3 ~/.claude/hooks/loop-detector.test.py
 
-Fail-open contract: this hook runs on every Bash/Edit/Write/MultiEdit call
-in EVERY session on this machine. Any internal error, malformed stdin,
-unknown payload, or signal (BaseException, incl. KeyboardInterrupt) =>
-exit 0, no output. It must never exit non-zero.
+Fail-open contract: any internal error, malformed stdin, unknown payload or
+signal exits 0 with no output. It must never exit non-zero.
 """
 
 import json
@@ -122,14 +105,12 @@ SHELL_C_HEADS = {"bash", "sh", "zsh", "dash"}
 VALUE_FLAGS = {"-C", "-c", "--git-dir", "--work-tree", "--prefix", "--project"}
 DOC_EXTS = (".md", ".markdown", ".mdx")
 
-# C) Python "ghost edit" detector (audit 2026-08-28, P10). A PostToolUse
+# C) Python "ghost edit" detector. A PostToolUse
 # formatter (prettier-format.sh for ts/js/css/json, ruff for py) rewrites a
 # file right after Claude Edits/Writes it. A later python one-liner that does
 # `s = s.replace(OLD, NEW)` against an anchor copied from BEFORE that rewrite
 # silently matches nothing, writes the file back unchanged, and reports
-# success — the miss surfaces only at build/assembly time (5 events in the
-# window: a build failure, a ghost video frame that survived four verification
-# stills, and two dead-anchor Edits). Unlike the Edit tool, a python-scripted
+# success: the miss surfaces only at build time. Unlike the Edit tool, a python-scripted
 # edit bypasses the stale-read protection entirely, so nothing else catches it.
 # Warn-only: `assert OLD in s` before the replace turns the silent no-op into a
 # loud failure, and that is all this nudge asks for.
@@ -360,12 +341,12 @@ def _shape_nudge(shape, n, api, escalated):
                 f"⚠ Loop detector: STILL failing against `{shape}` — {n} "
                 "consecutive failures. No more rewritten guesses: capture the "
                 "endpoint's real response/payload first (2-Strike Probe Rule, "
-                "~/.claude/rules/problem-solving.md)."
+                "~/.claude/rules-ref/problem-solving.md)."
             )
         return (
             f"⚠ Loop detector: {n} failed calls against the same external "
             f"endpoint (`{shape}`). Per the 2-Strike Probe Rule "
-            "(~/.claude/rules/problem-solving.md): the next action MUST be a "
+            "(~/.claude/rules-ref/problem-solving.md): the next action MUST be a "
             "ground-truth probe — a validate_only/dry-run flag, GET the live "
             "resource, capture the real payload — never another rewritten guess."
         )
@@ -379,7 +360,7 @@ def _shape_nudge(shape, n, api, escalated):
     return (
         f"⚠ Loop detector: `{shape}` has now failed {n} consecutive times "
         "(rewritten variants included). Per the 3+ Fixes Rule "
-        "(~/.claude/rules/problem-solving.md): STOP fixing. Question the "
+        "(~/.claude/rules-ref/problem-solving.md): STOP fixing. Question the "
         "architecture — the bug is probably not where you've been looking. "
         f"Name the assumption all {n} attempts shared, and test THAT instead of "
         f"writing attempt {n + 1}."
@@ -392,12 +373,12 @@ def _edit_nudge(file_path, n, escalated):
             f"⚠ Loop detector: `{file_path}` is now at {n} edits with still "
             "no passing verification. Run the build/test NOW; if it fails, the "
             "design — not the next patch — is the problem (3+ Fixes Rule, "
-            "~/.claude/rules/problem-solving.md)."
+            "~/.claude/rules-ref/problem-solving.md)."
         )
     return (
         f"⚠ Loop detector: `{file_path}` has been edited {n} times with no "
         "passing verification in between. Per the 3+ Fixes Rule "
-        "(~/.claude/rules/problem-solving.md): stop editing, run the "
+        "(~/.claude/rules-ref/problem-solving.md): stop editing, run the "
         "verification (build/typecheck/test), and if it still fails, question "
         "the design rather than patching again."
     )
@@ -433,8 +414,7 @@ def _ghost_nudge(file_path):
         "Edit/Write — so an anchor string copied from before that rewrite may "
         "no longer exist on disk. `str.replace` returns the string UNCHANGED "
         "when it matches nothing, so the edit would silently no-op and still "
-        "report success (5 such ghosts in the 14-day audit, found only at "
-        "build time). Re-Read the file, and guard the edit: "
+        "report success. Re-Read the file, and guard the edit: "
         "`assert OLD in s, 'anchor missing'` before replacing, or use "
         "`s, n = re.subn(...)` and check n."
     )
@@ -547,8 +527,7 @@ def main():
     _save_state(state_path, st)
     if nudge:
         output = {"hookEventName": event, "additionalContext": nudge}
-        if event == "PreToolUse":
-            output["permissionDecision"] = "allow"
+        # No permissionDecision: a nudge must never answer a permission prompt.
         print(json.dumps({"hookSpecificOutput": output}), flush=True)
     return 0
 

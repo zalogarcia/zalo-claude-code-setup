@@ -59,7 +59,7 @@ check("06b colour word red", "passive" not in rules("The light is red."))
 check("07 irregular participle", "passive" in rules("The link was shown to him."))
 
 # 8. get-passive
-check("08 get-passive", "passive" in rules("The contact gets created in GHL."))
+check("08 get-passive", "passive" in rules("The contact gets created in CRM."))
 
 # 9. plain-word table with a suggestion
 r = ste.lint("We utilize the API.")
@@ -92,11 +92,11 @@ fenced = "Run this.\n\n```\nThis — is a very long line " + "word " * 40 + "\n`
 check("15 fenced code ignored", rules(fenced) == [], rules(fenced))
 
 # 16. decimals, domains and file names do not split sentences
-r = ste.lint("It took 49.2 s on blackumbrella.app/trial and bu-trial-page.md today.")
+r = ste.lint("It took 12.5 s on bakery.example/order and order-notes.md today.")
 check("16 no false split", r["stats"]["sentences"] == 1, r["stats"])
 
 # 17. URL counts as one word
-r = ste.lint("Open https://operatorbase.app/onboard/abc/def/ghi/jkl now.")
+r = ste.lint("Open https://bakery.example/pay/abc/def/ghi/jkl now.")
 check("17 url is one word", r["stats"]["max_words"] == 3, r["stats"])
 
 # 18. headings are not graded as sentences
@@ -141,11 +141,11 @@ fm = "---\nname: x\ndescription: " + "word " * 40 + "\n---\n\nThe job runs.\n"
 check("26a frontmatter skipped", rules(fm) == [], rules(fm))
 check("26b dash in frontmatter flagged", rules("---\ndescription: a \u2014 b\n---\nThe job runs.\n") == ["dash"])
 
-# 27. Telegram-style short lines (no blank lines) are separate paragraphs
+# 27. Chat-style short lines (no blank lines) are separate paragraphs
 tg = "Done.\nThe page is live.\n3 of 3 checks pass.\nThe bell works.\nNext: your call.\n"
-check("27 telegram lines are not one paragraph", rules(tg) == [], rules(tg))
+check("27 chat lines are not one paragraph", rules(tg) == [], rules(tg))
 # 28. a markdown line that wraps mid-sentence still joins
-r = ste.lint("The job runs every minute and\nsends the event to GHL.")
+r = ste.lint("The job runs every minute and\nsends the event to CRM.")
 check("28 wrapped line joins", r["stats"]["sentences"] == 1, r["stats"])
 # 29. a sentence that starts with a lowercase name still splits
 r = ste.lint("The run ended at noon today. npm ci ran clean on the first try in the new worktree.")
@@ -160,13 +160,13 @@ check("31c real passive still caught", "passive" in rules("The template was chan
 # 32. long technical words with no plain synonym are allowed
 check("32 authentication allowed", rules("The authentication step runs first.") == [])
 
-# QA round 2 regressions
-status = ("Trial page: live since 1 Oct\nBell notices: live, PR #166, System tab only\n"
-          "GHL workflow: v7 published\nGap: Submitted URL holds no workflow\nNext: your call\n")
+# more regressions
+status = ("Order page: live\nKitchen screen: live, PR #12, owner only\n"
+          "CRM workflow: v3 published\nGap: Picked Up URL holds no workflow\nNext: your call\n")
 check("33 status lines without end punctuation", "sentence-length" not in rules(status), rules(status))
-r = ste.lint("The page posts the form to\nOperator Base on the server.")
+r = ste.lint("The page posts the form to\nthe shop app on the server.")
 check("34 wrap after a joining word joins", r["stats"]["sentences"] == 1, r["stats"])
-r = ste.lint("Open the setup link at https://operatorbase.app/onboard/abc. Then the client answers the questions.")
+r = ste.lint("Open the setup link at https://bakery.example/pay/abc. Then the customer pays the deposit.")
 check("35 URL keeps the period out", r["stats"]["sentences"] == 2 and r["clean"], (r["stats"], r["findings"]))
 r = ste.lint("He said \u201cthe job runs.\u201d The next step starts.")
 check("36 curly closing quote splits", r["stats"]["sentences"] == 2, r["stats"])
@@ -175,13 +175,13 @@ check("37 dotted acronym does not split", r["stats"]["sentences"] == 1, r["stats
 check("38a state words are not passive", rules("The fix is done. The PR is merged. The flag is enabled.") == [])
 check("38b state word with by is passive", "passive" in rules("The PR is merged by the bot."))
 
-# QA round 3 regressions
-st = ("trial-flow.txt: lint clean, 13 lines, no dash\ntrial-flow.png: 1080x3247, clean render\n"
-      "send.py: 2 messages sent, ids 21511 and 21512\naaaa1111: v7 published, tag after Create contact\n")
+# more regressions
+st = ("order-flow.txt: lint clean, 9 lines, no dash\norder-flow.png: 1080x2000, clean render\n"
+      "notify: 2 messages sent, ids 101 and 102\naaaa1111: v3 published, tag after Create contact\n")
 check("39 lowercase label lines are separate", "sentence-length" not in rules(st), rules(st))
 r = ste.lint("The page sends the form, the SMS and the email, etc. The API then makes the session in the agency.")
 check("40 etc. at a sentence end splits", r["stats"]["sentences"] == 2, r["stats"])
-check("41 e.g. before a capital does not split", ste.lint("Use a short label, e.g. GHL or OB, in the text.")["stats"]["sentences"] == 1)
+check("41 e.g. before a capital does not split", ste.lint("Use a short label, e.g. CRM or API, in the text.")["stats"]["sentences"] == 1)
 
 print("%d passed, %d failed" % (passed, failed))
 sys.exit(1 if failed else 0)

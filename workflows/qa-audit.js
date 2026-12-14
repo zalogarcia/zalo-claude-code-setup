@@ -16,7 +16,7 @@ export const meta = {
     {
       title: "Verify",
       detail:
-        "two adversarial skeptics per finding (cross-model: one fable, one opus); confirm only if neither refutes",
+        "two adversarial skeptics per finding (cross-model: one fable, one opus); confirm only if neither refutes; a real bug both skeptics blame on the base is a PRE-EXISTING follow up, never a blocking finding",
     },
   ],
 };
@@ -47,8 +47,7 @@ const rawFiles = Array.isArray(parsedArgs)
 
 // Change 1 — THROW on a malformed `files` (observed false-green #1): a caller once
 // passed `files` as a JSON-encoded STRING; the script treated it as [] → git-diff
-// fallback on a committed tree → 0 files → a clean-looking verdict (replayed twice
-// from cache). Any whole-args JSON string was already parsed above, so if `files`
+// fallback on a committed tree → 0 files → a clean-looking verdict. Any whole-args JSON string was already parsed above, so if `files`
 // is STILL not an array here it cannot be recovered — fail loudly instead of
 // silently auditing nothing. (undefined / null = "not passed" and is allowed —
 // that path resolves scope from git and then refuses on 0 files; see Change 3.)
@@ -107,6 +106,23 @@ const FINDINGS_SCHEMA = {
             type: "string",
             description: "minimal fix hint, optional",
           },
+          origin: {
+            type: "string",
+            enum: ["INTRODUCED", "PRE-EXISTING"],
+            description:
+              "INTRODUCED: on a line the diff adds or changes, or newly made reachable by it. PRE-EXISTING: git blame puts the line on the base and the diff does not make it worse.",
+          },
+          bugClass: {
+            type: "string",
+            description:
+              "the class of the bug in a few words, e.g. 'async reply paints a stale location'",
+          },
+          sites: {
+            type: "array",
+            items: { type: "string" },
+            description:
+              "EVERY file:line in the scope where this bug class occurs, so all are fixed in one round",
+          },
         },
         required: [
           "file",
@@ -115,6 +131,8 @@ const FINDINGS_SCHEMA = {
           "title",
           "description",
           "evidence",
+          "origin",
+          "bugClass",
         ],
       },
     },
@@ -133,8 +151,14 @@ const VERDICT_SCHEMA = {
       type: "string",
       description: "one sentence justifying the verdict",
     },
+    origin: {
+      type: "string",
+      enum: ["INTRODUCED", "PRE-EXISTING"],
+      description:
+        "your own git blame judgment of the cited line against the diff base, not the finder's tag",
+    },
   },
-  required: ["refuted", "reason"],
+  required: ["refuted", "reason", "origin"],
 };
 
 // ---- the bug dimensions (one parallel finder each) ---------------------------
@@ -166,7 +190,7 @@ const DIMENSIONS = [
 ];
 
 // ---- scope resolution -------------------------------------------------------
-// Failure mode (observed repeatedly in real runs): when this workflow is called
+// Failure mode : when this workflow is called
 // with prose instead of {files:[...]}, `files` is [] and finders silently fall
 // back to `git diff HEAD` — which, inside an autopilot worktree or against a
 // wrong base, audits an unrelated tree. Worse, `git diff` MISSES untracked files,
@@ -309,7 +333,8 @@ Read enough surrounding context to be sure a finding is a genuine defect — not
 
 ## Rules
 - Report ONLY real defects in your dimension. No style nits, no preferences, no "could be cleaner".
-- Do NOT flag pre-existing behavior that the change didn't introduce or expose.
+- Tag every finding's origin (the shared review vocabulary, ~/.claude/brief-sections/review-rounds.md). Run \`git blame\` on the cited line against the diff base (${base}) before you tag; never guess. INTRODUCED: the defect is on a line the diff adds or changes, or the diff newly makes it reachable. PRE-EXISTING: blame puts the line on the base and the diff does not make it worse. Only INTRODUCED findings can block; report a PRE-EXISTING one only when it is high or critical (it goes to a Follow ups list and never starts a fix round).
+- Name each finding's bug class in a few words and list EVERY site of that class in the scope under sites, so the author fixes all of them in one round. One finding per class, not one per line.
 - Every finding needs concrete evidence: the actual offending code, quoted.
 - Give file path + best-guess line number.
 - If you find nothing real, return an empty findings array. An honest empty result is correct and expected.
@@ -328,12 +353,16 @@ const reproPrompt = (
 - Description: ${f.description}
 - Evidence: ${f.evidence}
 
+- Finder's origin tag: ${f.origin || "none"}
+
 ## Your task
 Read ${f.file} and the surrounding code. Trace the concrete execution path. Try to construct a specific input or call sequence that triggers the described faulty behavior.
 
 - If you CAN construct a concrete trigger → refuted = false.
 - If you CANNOT, or the path is unreachable, or the described behavior doesn't actually occur → refuted = true.
 - Default to refuted = true when uncertain. We only act on bugs we can stand behind.
+
+Then judge the origin yourself: run \`git blame\` on ${f.file}:${f.line} against the diff base (${base}). origin = INTRODUCED when the line is added or changed by the diff, or the diff newly makes the path reachable; origin = PRE-EXISTING when blame puts it on the base and the diff does not make it worse. A PRE-EXISTING bug is never a blocking finding: it goes to Follow ups.
 
 Return your verdict via the structured output schema.`;
 
@@ -348,15 +377,17 @@ const realPrompt = (
 - Description: ${f.description}
 - Evidence: ${f.evidence}
 
+- Finder's origin tag: ${f.origin || "none"}
+
 ## Your task
 Read ${f.file} and the surrounding code, then decide. Set refuted = true if ANY of these hold:
 - It's a style/preference nit, not a defect.
 - The code is actually correct on closer reading.
-- It's pre-existing behavior unrelated to the change.
 - It's out of scope for the changed files.
 
-Set refuted = false ONLY if it's a genuine defect introduced or exposed by the change.
-Default to refuted = true when uncertain.
+Set refuted = false ONLY if it's a genuine defect. Default to refuted = true when uncertain.
+
+Pre-existing is NOT a reason to refute: judge the origin separately. Run \`git blame\` on ${f.file}:${f.line} against the diff base (${base}). origin = INTRODUCED when the line is added or changed by the diff, or the diff newly makes it reachable; origin = PRE-EXISTING when blame puts it on the base and the diff does not make it worse. You REJECT a PRE-EXISTING finding as blocking by setting origin = PRE-EXISTING: it then goes to Follow ups, never to a fix round.
 
 Return your verdict via the structured output schema.`;
 
@@ -379,7 +410,7 @@ function dedupe(findings) {
 }
 
 // ---- run ---------------------------------------------------------------------
-// MODEL PINS (2026-07-19, per CLAUDE.md "split by leverage, verifier ≠ author"):
+// MODEL PINS (per CLAUDE.md "split by leverage, verifier ≠ author"):
 // every agent() call pins a model explicitly — an unpinned call inherits the
 // session model, which on a Fable session silently runs the whole fleet on
 // Fable (the drift this fixes). Finders are breadth/recall work → opus. The
@@ -398,10 +429,9 @@ const finderResults = await parallel(
       }),
   ),
 );
-// FALSE-GREEN GUARD (added 2026-07-11): a finder killed by a usage limit or API
+// FALSE-GREEN GUARD: a finder killed by a usage limit or API
 // error returns null, and filter(Boolean) used to erase it — an all-dead run
-// returned confirmed:[] indistinguishable from a genuinely clean audit. Caught
-// manually 4+ times in the 60-session audit (twice the rerun found real bugs).
+// returned confirmed:[] indistinguishable from a genuinely clean audit.
 // Dead finders now poison the verdict instead of counting as clean.
 const deadFinders = DIMENSIONS.filter((d, i) => !finderResults[i]).map(
   (d) => d.key,
@@ -424,9 +454,11 @@ if (unique.length === 0) {
     verdict: deadFinders.length
       ? "UNTRUSTED — finder agents died; rerun required before trusting this result"
       : "clean",
+    summary: "No INTRODUCED issues. PRE-EXISTING: 0 follow ups",
     untrusted: deadFinders.length > 0,
     deadFinders,
     confirmed: [],
+    followUps: [],
     unverified: [],
     stats: {
       dimensions: DIMENSIONS.length,
@@ -466,11 +498,19 @@ const judged = await parallel(
         // Strict: confirm only if BOTH skeptics fail to refute. Keeps the fix loop conservative.
         // FALSE-GREEN GUARD: a dead skeptic (null vote) used to silently count as
         // a refutation. A finding with fewer than 2 live votes is UNVERIFIED, not refuted.
-        const confirmed = v.length === 2 && v.every((x) => !x.refuted);
+        const real = v.length === 2 && v.every((x) => !x.refuted);
+        // ORIGIN: only INTRODUCED findings
+        // block. A real bug BOTH skeptics blame on the base is a Follow up, never a
+        // fix round. Split or missing origin votes count as INTRODUCED (fail safe:
+        // a doubtful origin still blocks).
+        const preExisting =
+          real && v.every((x) => x.origin === "PRE-EXISTING");
         const unverified = v.length < 2;
         return {
           ...f,
-          confirmed,
+          origin: preExisting ? "PRE-EXISTING" : "INTRODUCED",
+          confirmed: real && !preExisting,
+          followUp: preExisting,
           unverified,
           refutedBy: v.filter((x) => x.refuted).map((x) => x.reason),
         };
@@ -481,21 +521,39 @@ const judged = await parallel(
 const order = { critical: 0, high: 1, medium: 2, low: 3 };
 const bySeverity = (a, b) =>
   (order[a.severity] ?? 9) - (order[b.severity] ?? 9);
+const strip = ({
+  confirmed: _c,
+  unverified: _u,
+  followUp: _f,
+  refutedBy: _r,
+  ...rest
+}) => rest;
 const confirmed = judged
   .filter(Boolean)
   .filter((f) => f.confirmed)
   .sort(bySeverity)
-  .map(({ confirmed: _c, unverified: _u, refutedBy: _r, ...rest }) => rest);
+  .map(strip);
+const followUps = judged
+  .filter(Boolean)
+  .filter((f) => f.followUp)
+  .sort(bySeverity)
+  .map(strip);
 const unverified = judged
   .filter(Boolean)
   .filter((f) => f.unverified)
   .sort(bySeverity)
-  .map(({ confirmed: _c, unverified: _u, refutedBy: _r, ...rest }) => rest);
+  .map(strip);
 
 const untrusted = deadFinders.length > 0 || unverified.length > 0;
 log(
   `${unique.length} findings → ${confirmed.length} confirmed, ${unverified.length} unverified (dead skeptics) after adversarial verify${untrusted ? " — verdict UNTRUSTED, rerun the dead portions" : ""}`,
 );
+
+// The top line every reviewer in this setup leads with (review-rounds.md).
+const summary = confirmed.length
+  ? `INTRODUCED: ${confirmed.length} findings · PRE-EXISTING: ${followUps.length} follow ups`
+  : `No INTRODUCED issues. PRE-EXISTING: ${followUps.length} follow ups`;
+log(summary);
 
 return {
   verdict: untrusted
@@ -503,9 +561,11 @@ return {
     : confirmed.length
       ? "findings"
       : "clean",
+  summary,
   untrusted,
   deadFinders,
   confirmed,
+  followUps,
   unverified,
   stats: {
     dimensions: DIMENSIONS.length,
@@ -513,7 +573,9 @@ return {
     raw: raw.length,
     deduped: unique.length,
     confirmed: confirmed.length,
-    refuted: unique.length - confirmed.length - unverified.length,
+    followUps: followUps.length,
+    refuted:
+      unique.length - confirmed.length - followUps.length - unverified.length,
     unverified: unverified.length,
   },
   scope: resolvedFiles,

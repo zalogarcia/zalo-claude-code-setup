@@ -1,6 +1,14 @@
-const { Client } = require('/Users/zalo/dev/delta-agents/node_modules/pg');
+// Read-only dump of the public schema catalog. Run it from a project that has `pg` installed:
+//   SUPABASE_DB_URL=<session pooler url> node ~/.claude/skills/schema-snapshot/dump-catalog.cjs <dir>
+const { createRequire } = require('module');
+const path = require('path');
+const { Client } = createRequire(path.join(process.cwd(), 'package.json'))('pg');
 const fs = require('fs');
 const out = process.argv[2];
+if (!out || !process.env.SUPABASE_DB_URL) {
+  console.error('usage: SUPABASE_DB_URL=... node dump-catalog.cjs <dir>');
+  process.exit(2);
+}
 const Q1 = `SELECT c.table_name, string_agg(c.column_name || '|' || (CASE WHEN c.data_type IN ('USER-DEFINED','ARRAY') THEN c.udt_name ELSE c.data_type END) || (CASE WHEN c.character_maximum_length IS NOT NULL THEN '(' || c.character_maximum_length || ')' ELSE '' END) || '|' || c.is_nullable || '|' || COALESCE(c.column_default, ''), E'\n' ORDER BY c.ordinal_position) AS cols
 FROM information_schema.columns c JOIN pg_class pc ON pc.relname = c.table_name JOIN pg_namespace pn ON pn.oid = pc.relnamespace AND pn.nspname = 'public'
 WHERE c.table_schema = 'public' AND pc.relkind = 'r' GROUP BY c.table_name ORDER BY c.table_name`;
@@ -13,8 +21,9 @@ const Q5 = `SELECT c.relname AS view_name, string_agg(a.attname || '|' || format
 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
 WHERE n.nspname = 'public' AND c.relkind = 'v' GROUP BY c.relname, c.oid, c.reloptions ORDER BY c.relname`;
 (async () => {
-  const c = new Client({ connectionString: process.env.SUPABASE_SESSION_POOLER_URL, ssl: { rejectUnauthorized: false }, statement_timeout: 60000 });
+  const c = new Client({ connectionString: process.env.SUPABASE_DB_URL, ssl: { rejectUnauthorized: false }, statement_timeout: 60000 });
   await c.connect();
+  await c.query('SET default_transaction_read_only = on');
   const [r1, r2, r3, r4, r5] = await Promise.all([c.query(Q1), c.query(Q2), c.query(Q3), c.query(Q4), c.query(Q5)]);
   fs.writeFileSync(out + '/columns_raw.json', JSON.stringify(r1.rows));
   fs.writeFileSync(out + '/fks.json', JSON.stringify(r2.rows));

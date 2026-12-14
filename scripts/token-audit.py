@@ -2,12 +2,11 @@
 """
 token-audit.py - deterministic token + cost audit over Claude Code transcripts.
 
-Walks ~/.claude/projects/**/*.jsonl (and optionally the Telegram bridge worker
-runs), dedupes by message.id, and aggregates the FOUR token classes separately,
+Walks ~/.claude/projects/**/*.jsonl, dedupes by message.id, and aggregates the FOUR token classes separately,
 weighting each by its real published price before calling anything expensive.
 
 Why dedup matters: Claude Code writes one assistant JSONL line per content block,
-and every line repeats the SAME message.usage object. Measured 2026-09-21 on a
+and every line repeats the SAME message.usage object. Measured on a
 25-file sample: 2,960 assistant-usage lines carried only 1,599 distinct
 message.id values (46% duplicates, byte-identical usage). Counting lines instead
 of messages inflates every total by ~1.85x.
@@ -25,15 +24,20 @@ import argparse, collections, datetime as dt, glob, json, os, sys, math
 
 # ---------------------------------------------------------------------------
 # PRICES: published Anthropic list prices, USD per 1M tokens.
-# Source: claude-api skill, models table (cached 2026-06-24) +
-#         shared/prompt-caching.md "Economics" (cache multipliers).
+# Source: the public Anthropic price page, read 2026-11-03. Update it when prices change.
 #   cache write = 1.25x input at 5m TTL, 2.00x input at 1h TTL
-#   cache read  = 0.10x input  (0.025x on claude-fable-5-1 -> $0.25/MTok)
+#   cache read  = 0.10x input, except the flat overrides in the third column
+#                 (fable-5-1 $0.25; fable-5-2, mythos-5-2, opus-5-5 $0.20;
+#                 sonnet-5-5 $0.10)
 # NOTE: Claude Code on a Max subscription is NOT billed per token. These dollars
 # are API-EQUIVALENT VALUE - the right currency for comparing sinks and for
 # reasoning about rate-limit burn, not an invoice.
 # ---------------------------------------------------------------------------
 PRICES = {  # model-id prefix -> (input, output, cache_read_override_or_None)
+    "claude-fable-5-2":  ( 8.00, 40.00, 0.20),
+    "claude-mythos-5-2": ( 8.00, 40.00, 0.20),
+    "claude-opus-5-5":   ( 4.00, 20.00, 0.20),
+    "claude-sonnet-5-5": ( 2.00, 10.00, 0.10),
     "claude-fable-5-1":  (10.00, 50.00, 0.25),
     "claude-fable-5":    (10.00, 50.00, None),
     "claude-mythos-5-1": (10.00, 50.00, 0.25),
@@ -248,8 +252,6 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--days", type=int, default=14)
     ap.add_argument("--roots", default="")
-    ap.add_argument("--include-bridge", action="store_true",
-                    help="also walk ~/dev/claude-telegram-bridge/runs (bg worker transcripts)")
     ap.add_argument("--shard", default="", help="i/N - process only files where idx%%N==i")
     ap.add_argument("--json", default="")
     ap.add_argument("--merge", nargs="*", default=None)
@@ -276,8 +278,6 @@ def main():
         nbytes, nfiles = blob.get("bytes", 0), blob.get("files", 0)
     else:
         roots = [r for r in args.roots.split(",") if r] or [os.path.expanduser("~/.claude/projects")]
-        if args.include_bridge:
-            roots.append(os.path.expanduser("~/dev/claude-telegram-bridge/runs"))
         files = list(iter_files(roots))
         if args.shard:
             i, n = (int(x) for x in args.shard.split("/"))
@@ -295,11 +295,12 @@ def main():
     print("=" * 96)
     print(f"TOKEN AUDIT  window={args.days}d  files={nfiles}  bytes={nbytes/1e9:.2f}GB  "
           f"unique messages={total['msgs']}")
-    print(f"PRICES USED (published list, USD/MTok): opus $5/$25 | fable $10/$50 | "
-          f"sonnet-5 $2/$10 | haiku-5.5 $0.10/$0.50 ($0.50/$2.50 over 100K prompt) | "
-          f"haiku-4.5 $1/$5")
+    print(f"PRICES USED (published list, USD/MTok): opus-5.5 $4/$20 | opus-5 and 4.x $5/$25 | "
+          f"fable-5.2 $8/$40 | fable-5/5.1 $10/$50 | sonnet-5/5.5 $2/$10 | "
+          f"haiku-5.5 $0.10/$0.50 ($0.50/$2.50 over 100K prompt) | haiku-4.5 $1/$5")
     print(f"  cache write = 1.25x input (5m TTL) / 2.00x input (1h TTL); "
-          f"cache read = 0.10x input (fable-5-1: $0.25 flat)")
+          f"cache read = 0.10x input (flat: fable-5-1 $0.25; fable-5-2, opus-5-5 $0.20; "
+          f"sonnet-5-5 $0.10)")
     print("=" * 96)
     print(f"\nTOTALS  input={fmt_t(total['input'])}  cacheWrite={fmt_t(total['cw5']+total['cw1h'])} "
           f"(5m={fmt_t(total['cw5'])} 1h={fmt_t(total['cw1h'])})  "

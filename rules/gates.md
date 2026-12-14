@@ -25,7 +25,7 @@ Adapted from gsd-build/get-shit-done. Every validation checkpoint maps to one of
 ### Escalation Gate
 
 **Purpose:** Surfaces unresolvable issues to the human for a decision.
-**Behavior:** Pauses workflow, presents options as a `checkpoint:decision` (see `~/.claude/rules/checkpoints.md`), waits for input.
+**Behavior:** Pauses workflow, presents options as a `checkpoint:decision` (see `~/.claude/rules-ref/checkpoints.md`), waits for input.
 **Recovery:** Developer chooses; workflow resumes on selected path.
 **Examples:** Revision loop exhausted; merge conflict; ambiguous requirement.
 

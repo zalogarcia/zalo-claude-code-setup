@@ -1,6 +1,6 @@
 # Writing Rules That Current Models Follow
 
-Read this when authoring or revising files in `~/.claude/rules/`, `~/.claude/CLAUDE.md`, agent definitions, or skill bodies. It started as an adaptation of obra/superpowers `writing-skills/persuasion-principles.md`, which recommended authority framing ("YOU MUST", "IMMEDIATELY", "No exceptions"). That advice fit older models that under-followed instructions. Rewritten 2026-09-23 for the models this setup runs (Claude Opus 5.5 and Claude Fable 5.1), which follow the system prompt closely.
+Read this when authoring or revising files in `~/.claude/rules/`, `~/.claude/CLAUDE.md`, agent definitions, or skill bodies. It started as an adaptation of obra/superpowers `writing-skills/persuasion-principles.md`, which recommended authority framing ("YOU MUST", "IMMEDIATELY", "No exceptions"). That advice fit older models that under-followed instructions. Rewritten for the models this setup runs (Claude Opus 5.5 and Claude Fable 5.1), which follow the system prompt closely.
 
 ## Why the register changed
 
@@ -11,7 +11,7 @@ Current models read every instruction as actionable. Capitals, "CRITICAL" and st
 1. **Say exactly what to do, at normal volume, with the reason beside it.** "Stage files by name, because `git add -A` has committed secrets here" beats "NEVER use git add -A!!!". The reason lets the model apply the rule to cases the wording did not foresee.
 2. **Requirements are stated as requirements.** "Include a summary." Not "try to include a summary if possible".
 3. **Describe the outcome, not a script,** unless order really matters. Keep numbered steps for fragile operations (quoting, migrations, deploy sequences, anything where a skipped or reordered step breaks something) and say why the order matters.
-4. **Keep prohibitions for failures that actually happened,** with one clause of provenance ("a subagent's mass revert once wiped 11 sibling agents' work"). A prohibition against a mistake the model was not going to make costs tokens and can anchor it toward that mistake.
+4. **Keep prohibitions for failures that actually happened,** with one clause of provenance ("a subagent's mass revert wipes its siblings' work"). A prohibition against a mistake the model was not going to make costs tokens and can anchor it toward that mistake.
 5. **Say it once, in the right place.** Duplicated rules drift apart, and the model spends effort reconciling two wordings. Point to the one authoritative copy instead.
 6. **State the behavior you want, not a trait.** "Keep responses to the length the question needs", not "you tend to be verbose".
 

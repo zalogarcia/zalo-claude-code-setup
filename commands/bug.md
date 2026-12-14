@@ -5,9 +5,9 @@ Trace the full flow → identify root cause → fix narrowly → QA. Built aroun
 ## Authoritative Rules
 
 @~/.claude/rules/agent-contracts.md
-@~/.claude/rules/problem-solving.md
+@~/.claude/rules-ref/problem-solving.md
 @~/.claude/rules/gates.md
-@~/.claude/rules/verification-patterns.md
+@~/.claude/rules-ref/verification-patterns.md
 
 ## Workflow
 
@@ -84,7 +84,7 @@ If marker matches `## ROOT CAUSE FOUND — CONFIDENCE 10/10` and Confidence Bloc
 If `bug-fix` reports it has already attempted 3+ failed fixes:
 
 - **STOP fixing.**
-- Apply `~/.claude/rules/problem-solving.md` 3+ Fixes Rule: question the architecture, not the fix.
+- Apply `~/.claude/rules-ref/problem-solving.md` 3+ Fixes Rule: question the architecture, not the fix.
 - Dispatch `brainstorm` to challenge the assumption that the bug is where you've been looking.
 
 ### Step 4: Review with User

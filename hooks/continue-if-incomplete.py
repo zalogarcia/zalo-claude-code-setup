@@ -6,6 +6,8 @@ Conservative heuristics on the last assistant text message from the transcript.
 Per-session counter capped at MAX_NUDGES, reset by reset-stop-counter.sh on
 UserPromptSubmit.
 """
+from __future__ import annotations
+
 import json
 import os
 import re

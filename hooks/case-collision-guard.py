@@ -1,22 +1,19 @@
 #!/usr/bin/env python3
-"""PreToolUse (Write|Edit|MultiEdit) guard for file names that differ from an
+"""
+PreToolUse (Write|Edit|MultiEdit) guard for file names that differ from an
 existing file only by letter case.
 
 Why this exists
 ---------------
-This Mac's disk ignores letter case, so `x-PLAN-1005.md` and `x-plan-1005.md`
-are ONE file. On 2026-10-05 a worker wrote its plan to
-`da-twilio-standard-brand-PLAN-1005.md` in the folder that held its own brief,
-`da-twilio-standard-brand-plan-1005.md`. The Write succeeded and the brief was
-gone (restored whole from the queue). Nothing warned: the tool call looks like
-"create a new file" and the disk treats it as "replace that one".
+The default disk on macOS ignores letter case, so `x-PLAN.md` and `x-plan.md`
+are ONE file. An agent that writes its plan to `report-PLAN.md` beside its own
+brief `report-plan.md` replaces the brief, and nothing warns: the tool call
+looks like "create a new file" and the disk treats it as "replace that one".
 
 What it BLOCKS
 --------------
 A Write, Edit or MultiEdit whose path resolves to an existing FILE whose stored
-name differs from the requested name by letter case only. Write replaces that
-file. Edit changes a file the caller named wrongly, so it may not be the file
-the caller thinks it is.
+name differs from the requested name by letter case only.
 
 What it ALLOWS
 --------------
@@ -26,8 +23,7 @@ every case this hook cannot decide. It asks the disk and never guesses: on a
 disk that keeps letter case apart the requested path does not exist, so it
 passes. It fails OPEN on every error.
 
-Not covered: files written through Bash (cp, mv, a redirect). No parser can
-read those paths reliably.
+Not covered: files written through Bash (cp, mv, a redirect).
 
 Exit 0 = allow. Exit 2 = block (stderr is shown to Claude).
 Tests: python3 ~/.claude/hooks/case-collision-guard.test.py

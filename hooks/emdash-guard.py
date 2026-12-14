@@ -1,34 +1,24 @@
 #!/usr/bin/env python3
-"""PostToolUse (Write|Edit|MultiEdit) — catch em/en dashes AT WRITE TIME in
+"""
+PostToolUse (Write|Edit|MultiEdit): catch em and en dashes at write time in
 sessions whose brief bans them.
 
-Why this exists (14-day audit 2026-08-28, P7; 14 events across 14 sessions)
---------------------------------------------------------------------------
-Zalo's copy bans em and en dashes on every channel. Briefs say so explicitly
-and usually ship the grep command to check with. Claude authored them anyway
-in 14 sessions and paid a late cleanup pass plus gate re-runs each time
-(c4707086: 21 hits, e330fa79: 29, 86ab213d: 18 ...), and in 1e7aa4c7 **21 em
-dashes shipped in the delivered report, uncaught** — that surface had no lint.
-
-Detection is trivially mechanical; the TIMING is the whole problem. A grep at
-the end of a run finds what a hook at the moment of writing could have
-prevented. Generation-time compliance decays over a long session; a hook does
-not.
+Why this exists
+---------------
+A style rule such as "no em dashes" is easy to state and easy to forget an hour
+into a session. A grep at the end finds what a hook at the moment of writing
+could have prevented.
 
 Scope, deliberately narrow
 --------------------------
 - Fires ONLY when the session's own brief bans the dashes (first user messages
-  matched against BAN_RE). A session without the ban is untouched — this hook
-  has zero effect on ordinary work.
-- Fires ONLY on copy/deliverable file types (COPY_EXTS). Source code
-  legitimately contains dashes in comments and strings, and blocking those
-  would make the hook a nuisance that gets unwired.
+  matched against BAN_RE). A session without the ban is untouched.
+- Fires ONLY on copy and deliverable file types (COPY_EXTS), never source code.
 - Judges only the text being ADDED (Write.content, Edit.new_string,
-  MultiEdit.edits[].new_string), never pre-existing file content, so it never
-  re-flags a dash somebody else wrote.
+  MultiEdit.edits[].new_string), never text that was already in the file.
 
 Exit 2 + stderr on a violation (the write has already happened; stderr is the
-channel that reaches the model so it fixes the text immediately). Exit 0 in
+channel that reaches the model, so it fixes the text immediately). Exit 0 in
 every other case, including every error.
 
 Tests: python3 ~/.claude/hooks/emdash-guard.test.py
@@ -213,7 +203,7 @@ def main():
         "Rewrite them NOW, in this turn, before moving on. Use a comma, a "
         "colon, a period, or parentheses. Do not defer this to a cleanup grep "
         "at the end of the run: that is exactly the pattern that shipped 21 "
-        "uncaught em dashes in a delivered report (audit 2026-08-28, P7).",
+        "uncaught em dashes in one delivered report.",
         file=sys.stderr,
     )
     return 2

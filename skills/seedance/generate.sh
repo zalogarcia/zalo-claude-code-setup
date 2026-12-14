@@ -316,7 +316,7 @@ if $ASYNC; then
       RESULT=$(curl -s -H "x-api-key: $API_KEY" "$RESULT_URL")
       if printf '%s' "$RESULT" | jq -e . >/dev/null 2>&1; then
         # NOTE: .video is an OBJECT ({url, file_name, ...}), not a string — the flat
-        # string URL lives at .output (verified 2026-07-27). Guard that the extraction
+        # string URL lives at .output. Guard that the extraction
         # produced an actual URL, not a JSON object.
         URL=$(printf '%s' "$RESULT" | jq -r '.output // .video.url // .video_url // .url // empty')
         if ! [[ "$URL" =~ ^https?:// ]]; then

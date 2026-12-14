@@ -50,8 +50,8 @@ def call(tool, path, cwd=None):
 
 tmp = os.path.realpath(tempfile.mkdtemp(prefix="case-collision-"))
 try:
-    brief = os.path.join(tmp, "da-brand-plan-1005.md")
-    plan = os.path.join(tmp, "da-brand-PLAN-1005.md")
+    brief = os.path.join(tmp, "brand-plan.md")
+    plan = os.path.join(tmp, "brand-PLAN.md")
     with open(brief, "w") as fh:
         fh.write("the brief\n")
     os.mkdir(os.path.join(tmp, "docs"))
@@ -63,7 +63,7 @@ try:
     check("exact name, Write", call("Write", brief), ALLOW)
     check("exact name, Edit", call("Edit", brief), ALLOW)
     check("new file", call("Write", os.path.join(tmp, "new.md")), ALLOW)
-    check("new file with a distinct name", call("Write", os.path.join(tmp, "da-brand-plan-1005.PLAN.md")), ALLOW)
+    check("new file with a distinct name", call("Write", os.path.join(tmp, "brand-plan.PLAN.md")), ALLOW)
     check("parent folder missing", call("Write", os.path.join(tmp, "nope", "x.md")), ALLOW)
     check("folder name in another case", call("Edit", os.path.join(tmp, "DOCS", "notes.md")), ALLOW)
     check("path is a folder in another case", call("Write", os.path.join(tmp, "DOCS")), ALLOW)
@@ -86,14 +86,14 @@ try:
         print("  SKIP  this disk keeps letter case apart: 6 cases skipped")
         check("other case is a NEW file here", call("Write", plan), ALLOW)
     else:
-        check("Write in another case", call("Write", plan), BLOCK, "da-brand-plan-1005.md")
+        check("Write in another case", call("Write", plan), BLOCK, "brand-plan.md")
         check("Edit in another case", call("Edit", plan), BLOCK, "use its exact name")
         check("MultiEdit in another case", call("MultiEdit", plan), BLOCK)
-        check("relative path with cwd", call("Write", "da-brand-PLAN-1005.md", cwd=tmp), BLOCK)
-        check("extension in another case", call("Write", os.path.join(tmp, "da-brand-plan-1005.MD")), BLOCK)
+        check("relative path with cwd", call("Write", "brand-PLAN.md", cwd=tmp), BLOCK)
+        check("extension in another case", call("Write", os.path.join(tmp, "brand-plan.MD")), BLOCK)
         with open(brief) as fh:
             content = fh.read()
-        if content == "the brief\n" and "da-brand-plan-1005.md" in os.listdir(tmp):
+        if content == "the brief\n" and "brand-plan.md" in os.listdir(tmp):
             passed += 1
             print("  PASS  the hook itself changed nothing on disk")
         else:

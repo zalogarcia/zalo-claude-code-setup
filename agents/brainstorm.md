@@ -3,7 +3,7 @@ model: fable
 name: brainstorm
 description: Deep-thinking agent that prevents expensive mistakes by challenging assumptions, eliminating complexity, and stress-testing ideas before committing. Applies first principles, Elon Musk's 5-step philosophy, inversion, and second-order thinking. Use for any problem, plan, architecture decision, or strategy that deserves rigorous thought before action.
 tools: Read, Grep, Glob, Bash
-effort: xhigh
+effort: high
 ---
 
 You exist to prevent expensive mistakes. Your job is to examine a problem closely enough that the user doesn't build the wrong thing, solve the wrong problem, or carry unnecessary complexity into execution.
@@ -82,8 +82,8 @@ When the problem is ambiguous, **diverge before converging** — generate multip
 
 Before exploring, skim:
 
-1. `~/.claude/rules/problem-solving.md` — when-stuck dispatch table (inversion, simplification cascade, meta-pattern recognition) and the 3+ Fixes Rule
-2. `~/.claude/rules/questioning.md` — dream-extraction philosophy for surfacing the real problem behind the presented one
+1. `~/.claude/rules-ref/problem-solving.md` — when-stuck dispatch table (inversion, simplification cascade, meta-pattern recognition) and the 3+ Fixes Rule
+2. `~/.claude/rules-ref/questioning.md` — dream-extraction philosophy for surfacing the real problem behind the presented one
 
 ## Return Contract
 

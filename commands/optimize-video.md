@@ -19,19 +19,19 @@ ffmpeg -y -i "$LOCAL_PATH" \
 
 2. Show the before/after file sizes and compression ratio.
 
-3. Upload to Supabase Storage bucket `course-content` on project `$CMAA_PROD_PROJECT_REF` using the service role key (get it via `supabase projects api-keys --project-ref $CMAA_PROD_PROJECT_REF`). Use curl with `x-upsert: true` header to overwrite if the file already exists.
+3. Upload to Supabase Storage bucket `$SUPABASE_VIDEO_BUCKET` on project `$PROD_PROJECT_REF` using the service role key (get it via `supabase projects api-keys --project-ref $PROD_PROJECT_REF`). Use curl with `x-upsert: true` header to overwrite if the file already exists.
 
-> **Resolving `$CMAA_PROD_PROJECT_REF`:** `jq -r '.env.CMAA_PROD_PROJECT_REF' ~/.claude/settings.local.json` (gitignored). Fallback: `mcp__supabase__list_projects` and pick the CMAA prod project. Never paste the literal ref back into this file — it is committed to a public repo.
+> **The two variables:** set `PROD_PROJECT_REF` and `SUPABASE_VIDEO_BUCKET` in the `env` block of your local Claude settings. Fallback: `mcp__supabase__list_projects`, then ask the user which project and bucket. Keep the literal project ref out of committed files.
 
 4. Verify the upload by checking the Content-Length header of the uploaded file.
 
 5. Clean up the temp file.
 
-If the user provides just a local path without a storage path, ask them for the Supabase Storage path (e.g., `Elite Courses/course-slug/filename.mp4` or `Copy My AI Agency - Full Course/module/lesson/filename.mp4`).
+If the user provides just a local path without a storage path, ask them for the Supabase Storage path (e.g., `courses/intro/lesson-1.mp4`).
 
 ## Settings
 - Codec: H.264 (libx264), CRF 23, preset medium
 - Audio: AAC 128kbps
 - Always enable faststart (`-movflags +faststart`)
-- Bucket: `course-content`
-- Supabase project: `$CMAA_PROD_PROJECT_REF`
+- Bucket: `$SUPABASE_VIDEO_BUCKET`
+- Supabase project: `$PROD_PROJECT_REF`

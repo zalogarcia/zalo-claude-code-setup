@@ -1,7 +1,0 @@
-{
-  "_comment": "Add your API keys here. These get merged into ~/.claude/settings.local.json under the 'env' key. See README for setup guides.",
-  "GITHUB_PAT": "your_github_personal_access_token",
-  "SUPABASE_ACCESS_TOKEN": "your_supabase_access_token",
-  "CF_ACCOUNT_ID": "your_cloudflare_account_id (optional - for cf-crawl skill)",
-  "CLOUDFLARE_API_TOKEN": "your_cloudflare_api_token (optional - for cf-crawl skill)"
-}

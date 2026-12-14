@@ -58,8 +58,8 @@ def f(content, name="demo-chat/index.ts"):
 
 print("edge-deploy-guard tests\n")
 
-# --- The real incident -------------------------------------------------------
-print("regression: the 2026-08-05 demo-chat corruption")
+# --- The real shape -------------------------------------------------------
+print("regression: doubled backslashes in a chat function")
 check(
     "blocks the unicode escape that shipped literal text",
     deploy(f('const icon = "\\uD83D\\uDCAC";')),
@@ -136,9 +136,9 @@ check(
 )
 check(
     "carries the function name into the command",
-    deploy(f('x.split("\\n");'), name="reacher-copilot"),
+    deploy(f('x.split("\\n");'), name="my-copilot"),
     BLOCK,
-    "deploy reacher-copilot",
+    "deploy my-copilot",
 )
 check(
     "carries the project ref into the command",

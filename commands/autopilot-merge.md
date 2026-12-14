@@ -2,7 +2,7 @@
 
 Sequential `--no-ff` merge of every completed `autopilot/*` branch in this repo onto a target branch (default `dev`). Preserves per-run commit history with one merge commit per autopilot run. Pauses on conflicts for human resolution. Does NOT auto-clean worktrees or branches.
 
-**Runs that ended `CODE-COMPLETE, NOT LIVE-VERIFIED`** (`terminal_state = code_complete_not_live_verified`, Zalo's decision of 2026-09-23): they MAY merge onto the integration branch (`dev`, or the repo's integration branch), with the flag carried into the merge commit message and the run's `/go-live` listed as pending in the merge report. They NEVER merge onto a production or deploy branch, and nothing calls them done, until their `/go-live` passes (a passing `/go-live` sets the run's `terminal_state` to `complete` and logs the pass in the repo's shared git directory, see Step 8). Step 1b decides which branches are production.
+**Runs that ended `CODE-COMPLETE, NOT LIVE-VERIFIED`** (`terminal_state = code_complete_not_live_verified`): they MAY merge onto the integration branch (`dev`, or the repo's integration branch), with the flag carried into the merge commit message and the run's `/go-live` listed as pending in the merge report. They NEVER merge onto a production or deploy branch, and nothing calls them done, until their `/go-live` passes (a passing `/go-live` sets the run's `terminal_state` to `complete` and logs the pass in the repo's shared git directory, see Step 8). Step 1b decides which branches are production.
 
 ## How to invoke
 
@@ -16,8 +16,8 @@ Sequential `--no-ff` merge of every completed `autopilot/*` branch in this repo 
 
 @~/.claude/rules/git-safety.md
 @~/.claude/rules/gates.md
-@~/.claude/rules/checkpoints.md
-@~/.claude/rules/anti-patterns.md
+@~/.claude/rules-ref/checkpoints.md
+@~/.claude/rules-ref/anti-patterns.md
 
 ## Workflow
 
@@ -93,7 +93,7 @@ fi
 [ -z "$PROD_BRANCHES" ] && PROD_BRANCHES="main master"
 
 TARGET_IS_PROD=false
-# A pattern match, not a loop over $PROD_BRANCHES: zsh (this Mac's shell) does not
+# A pattern match, not a loop over $PROD_BRANCHES: zsh does not
 # word-split an unquoted variable, so a loop would see one word and never match.
 case " $PROD_BRANCHES " in *" $TARGET "*) TARGET_IS_PROD=true ;; esac
 ```
@@ -213,7 +213,7 @@ Emit `checkpoint:human-verify`:
 **Resume:** reply `go` / `yes` to proceed (with `--push`, that also approves the push shown above), or describe any change.
 ```
 
-Wait for user confirmation. Do NOT proceed without an explicit go-ahead. Pushing still needs Zalo's go-ahead, so `--push` only takes effect through this confirmation, which must show the push line.
+Wait for user confirmation. Do NOT proceed without an explicit go-ahead. Pushing still needs the user's go-ahead, so `--push` only takes effect through this confirmation, which must show the push line.
 
 ### Step 6: Sequential merge loop
 

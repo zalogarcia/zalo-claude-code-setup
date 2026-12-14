@@ -3,20 +3,16 @@ r"""PreToolUse guard: a Supabase sign out that is not scoped to 'local'.
 
 Why this exists
 ---------------
-2026-09-29, 15:08 UTC. A background worker's re-embed rig minted an admin
-session for the owner's own Operator Base account (auth.admin.generateLink
-plus verifyOtp, no mail sent), wrote it to /tmp/ob-lesson-fix/reembed.mjs, ran
-it, and "cleaned up" at the end with
+A test script that mints a session for a real account often "cleans up" at the
+end with
 
     await sb.auth.signOut();
 
 supabase-js v2 signOut() defaults to { scope: 'global' }, which revokes EVERY
-session of the account, not just the rig's. The owner was signed out of
-Operator Base on the web, in the app and on agents.operatorbase.app (same auth
-project) and had to sign in again everywhere. A rig session needs no clean up;
-if one is wanted, { scope: 'local' } ends only that session. The memory note
-operator-base-admin-rpc-testing.md carries the why. This hook is the
-mechanism, because a prose rule decays under momentum.
+session of the account, not just the script's. The account owner is signed out
+on the web, in the app and everywhere else that shares the auth project. A
+script session needs no clean up; if one is wanted, { scope: 'local' } ends
+only that session.
 
 What it BLOCKS (exit 2, message on stderr)
 ------------------------------------------
@@ -76,8 +72,8 @@ Where the rule applies
         merely mentions signOut() is data).
     Skipped as searches or prose: grep, rg, ag, ack, git, gh, tmux, claude,
     codex, echo / printf / cat without a redirect, sed without -i, an
-    interpreter running a SCRIPT (its argv and stdin are data: a bg.mjs
-    brief, a hook payload), and plain argv of an unknown tool (a test
+    interpreter running a SCRIPT (its argv and stdin are data, such as a
+    hook payload), and plain argv of an unknown tool (a test
     filter such as vitest -t 'calls signOut()').
   * Write / Edit / MultiEdit / NotebookEdit: only the NEW text (content,
     new_string, edits[].new_string, new_source), and only for a code file:
@@ -108,7 +104,7 @@ a bare name in quotes ('signOut()' as a string to search for),
 LIMITS, stated plainly
 ----------------------
   * A file that already exists is opaque: `node /tmp/x.mjs` shows only a
-    path. The Write / Edit rule is what covers the incident route.
+    path. The Write / Edit rule is what covers that route.
   * Edit checks only new_string: an edit that changes just the arguments of
     an existing call (new_string "{ scope: 'global' }") is not seen.
   * Indirection defeats it: code in a variable (node -e "$CODE", or a
@@ -1031,9 +1027,9 @@ def analyze_bash(cmd, cwd, out, depth=0):
 WHY = (
     "Why: a global sign out ends every session of that account, including the owner's.\n"
     "supabase-js signOut(), Python sign_out(), auth.admin.signOut(jwt) and POST\n"
-    "/auth/v1/logout all default to scope 'global'. On 2026-09-29 a rig that minted an\n"
-    "admin session for the owner's own account ended with signOut() and signed the owner\n"
-    "out of Operator Base on the web, in the app and on agents.operatorbase.app at once."
+    "/auth/v1/logout all default to scope 'global'. A test script that\n"
+    "does this on a real account signs that person out of every app on the same auth\n"
+    "project at once."
 )
 FIX = (
     "Fix: use scope: 'local', or just drop the session (a rig session needs no clean\n"

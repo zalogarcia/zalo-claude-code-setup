@@ -5,8 +5,8 @@ Dispatch the `brainstorm` agent to apply first principles, inversion, and second
 ## Authoritative Rules
 
 @~/.claude/rules/agent-contracts.md
-@~/.claude/rules/questioning.md
-@~/.claude/rules/problem-solving.md
+@~/.claude/rules-ref/questioning.md
+@~/.claude/rules-ref/problem-solving.md
 
 ## Workflow
 
@@ -14,7 +14,7 @@ Dispatch the `brainstorm` agent to apply first principles, inversion, and second
 
 If the user provided a clear problem statement → proceed.
 
-If the problem is vague → ask **one** open question to surface the real shape, applying `~/.claude/rules/questioning.md` dream-extraction philosophy:
+If the problem is vague → ask **one** open question to surface the real shape, applying `~/.claude/rules-ref/questioning.md` dream-extraction philosophy:
 
 - Start open ("what does success look like?")
 - Follow the user's energy
@@ -27,7 +27,7 @@ Pass to the agent:
 - The user's problem statement (verbatim)
 - Any constraints, prior attempts, or goals from the conversation
 - Working directory + file paths if the problem involves code
-- Explicit instruction: "Apply `~/.claude/rules/problem-solving.md` when-stuck dispatch table if you find yourself spiraling."
+- Explicit instruction: "Apply `~/.claude/rules-ref/problem-solving.md` when-stuck dispatch table if you find yourself spiraling."
 
 Wait for `## EXPLORATION COMPLETE`.
 

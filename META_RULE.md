@@ -3,19 +3,20 @@
 Re-injected on every `startup`, `/clear`, and `/compact`.
 Edit this file freely — the `session-start.sh` hook reads it fresh each time.
 
-**After compaction, read `.claude/HANDOFF.md` in the project if present** — it carries the branch/worktree/plan-file state written by the PreCompact hook.
+**After compaction, read `.claude/HANDOFF.md` (or `.claude/HANDOFF.auto.md`) in the project if present** — it carries the branch/worktree/plan-file state written by the PreCompact hook.
 
 ## Available primitives in this `~/.claude/` setup
 
 **Subagents** are fresh-context delegates. Their return contract is `~/.claude/rules/agent-contracts.md` (already loaded).
 
-- `frontend-specialist`, `qa-agent`, `safe-planner`, `brainstorm`, `live-test`, `bug-fix`, `outcomes-grader`
+- `frontend-specialist`, `qa-agent`, `safe-planner`, `brainstorm`, `live-test`, `bug-fix`, `outcomes-grader`, `image-craft-expert`
 
 **Slash commands** — workflow orchestrators (thin; they `@`-include rules + dispatch agents).
 
-- Core delivery: `/autopilot`, `/autopilot-merge`, `/bug`, `/qa-loop`
+- Core delivery: `/autopilot`, `/autopilot-merge`, `/bug`, `/qa-loop`, `/goal`
 - Go-live: `/go-live` — activation & live-verification bridge for built-but-unactivated features (consumes `.autopilot/activation.md`; runs the traffic harness + live-test campaign; the mandatory next step after any `CODE-COMPLETE — NOT LIVE-VERIFIED` autopilot run)
-- Thinking: `/brainstorm`, `/plan`
+- Thinking: `/brainstorm`, `/plan`, `/deepen`
+- Design and media: `/redesign`, `/transcribe`, `/view-video`, `/enhance-audio`, `/optimize-video`, `/nano-banana`, `/ghl-upload`
 
 **Skills** — compound tools.
 
@@ -23,33 +24,40 @@ Edit this file freely — the `session-start.sh` hook reads it fresh each time.
 - Repo scaffolding: `repo-init` — per-repo `.claude/CLAUDE.md`, path-scoped rules, and `.claude/VERIFY.md` (the machine-readable verification manifest: deploy surfaces + THE proof signal each deploy claim requires). Orchestrators read VERIFY.md before claiming anything is tested or live; drift check at `~/.claude/scripts/repo-drift-check.sh`.
 - Testing: `live-test-campaign` (post-ship live verification campaign — design-review first, cheapest-first phase ladder, positive-evidence discipline)
 - Frontend (opt-in): `frontend-design`
+- Explain: `digest` (plain text first, plus one exact diagram or one self-contained page)
+- Data: `schema-snapshot` (writes `docs/SCHEMA-PROD.md`, which `sql-guard.py` reads)
+- Media: `infographics`, `seedance`, `seedance-video-prompt-builder`, `dub-video`
 - Meta + integrations: `create-skill`, `cf-crawl`
 
 **Workflows** — deterministic multi-agent scripts at `~/.claude/workflows/`, run via the Workflow tool. Commands fall back to inline agent dispatch when workflows are unavailable.
 
 - `qa-audit` — read-only parallel bug hunt + adversarial verify (backs `/qa-loop`). Its return carries `verdict`/`untrusted`: dead finder or skeptic agents mark the run UNTRUSTED — never treat an untrusted result as a clean pass; resume the run instead.
 - `plan-verify` — brainstorm + principles gates with one revision pass (backs `/plan`)
-- `fable-insights` — self-audit: one deep-analysis agent per session transcript, args `{days}` (default 7) + `{exclude_session_id}` (REQUIRED: your own session id — the UUID segment of your scratchpad path; only that transcript is skipped, open sessions from other terminals ARE analyzed as in-progress snapshots). Run it interactively when you want a usage audit. The orchestrator then synthesizes per `~/.claude/workflows/fable-insights-synthesis.md` (artifact names, baseline comparison, MECHANIZATION + DEMOTION bias — every proposed change declares its enforcement form, mechanism by default) into `~/.claude/usage-data/`. (Interactive only — the Workflow tool's background-callback model can't complete under a one-shot headless `claude -p`, so it is not cron-scheduled.)
 
-**Hooks (mechanized rules)** enforce these rules at the tool layer:
+**Hooks (mechanized rules)** enforce these rules at the tool layer. Every guard says why it blocked and what to do instead:
 
-- `sql-guard.py` v2 (PreToolUse on `mcp__supabase__execute_sql`) — blocks multi-statement SQL; holds the first data query until the schema is consulted; validates every query's tables against the repo's `docs/SCHEMA-PROD.md` and flags >7-day-stale snapshots
-- `gitleaks-guard.py` (PreToolUse on Bash) — secret scan on commit/push (120s timeout) + destructive-git guard: `reset --hard`, `checkout .`, `restore .`, `clean -f`, `stash` are blocked without explicit user approval (`# user-approved` comment on the re-run). git is READ-ONLY for subagents.
-- `agent-model-guard.py` (PreToolUse on Agent/Task) — blocks model-less dispatches of built-in agent types on Fable sessions; pass `model:"opus"` explicitly per the CLAUDE.md split policy (or `model:"fable"` deliberately)
-- `prettier-format.sh` (PostToolUse on Edit/Write) — no-op-aware code formatting (ts/js/css/json only; md/html exempt); when it rewrites a file it TELLS you to re-Read before further edits — do so
-- `QUIRKS.md` is appended to this injection by `session-start.sh` — the recurring environment traps, front-loaded so they are never re-derived mid-task
+- `gitleaks-guard.py`: secret scan on commit and push; blocks destructive git (`reset --hard`, `checkout .`, `restore .`, `clean -f`, `stash`) without the user's approval (`# user-approved` on the re-run). git is READ-ONLY for subagents.
+- `npm-install-guard.py`: new packages and versions younger than 7 days need a human; a repo with a lockfile uses `npm ci`.
+- `sql-guard.py`: one statement per call, schema first, table and column names checked against `docs/SCHEMA-PROD.md`.
+- `edge-deploy-guard.py` and `supabase-signout-guard.py`: two Supabase traps (doubled backslashes in an MCP deploy, a sign out that ends every session).
+- `agent-model-guard.py`: a built-in agent on a Fable session needs an explicit `model`.
+- `qa-verdict-guard.py`: a qa-agent return with concerns never routes as a clean pass.
+- `loop-detector.py`: a nudge after 3 failures of one command shape, 2 failed API calls, or 4 edits of one file with no passing check.
+- `flaky-test-nudge.py`, `emdash-guard.py`, `memory-index-guard.py`, `case-collision-guard.py`, `shell-mechanics-guard.py`, `icloud-deadlock-hint.py`: small traps caught at the moment they happen.
+- `prettier-format.sh` and `ruff-format.sh` format code on save. When Prettier rewrites a file it TELLS you to Read it again before the next edit. Do so.
+- `QUIRKS.md` is appended to this injection by `session-start.sh`.
 
 **Shared rules** in `~/.claude/rules/` are authoritative and already loaded in every session; the "Shared Rules" table in `~/.claude/CLAUDE.md` says when each one applies.
 
-On-demand references live in `~/.claude/rules-ref/` (not auto-loaded; read when the situation applies): `frontend-workflow.md` (UI-design-heavy pipeline), `persuasion-principles.md` (writing rules current models follow), `api-retry.md`, `plan-verification.md` and `engineering-principles.md` (orchestrator protocols; see CLAUDE.md "Shared Rules").
+On-demand references live in `~/.claude/rules-ref/` (not auto-loaded; read when the situation applies): `verification-patterns.md` (stub and wiring checks), `anti-patterns.md`, `checkpoints.md`, `problem-solving.md` (when stuck, the 3+ Fixes Rule), `when-to-parallelize.md`, `questioning.md`, `frontend-workflow.md` (UI-design-heavy pipeline), `persuasion-principles.md` (writing rules current models follow), `api-retry.md`, `plan-verification.md` and `engineering-principles.md` (orchestrator protocols); the commands and agents that need one `@`-include or read it. See CLAUDE.md "Shared Rules".
 
 ## The discipline
 
 Before acting on a non-trivial task:
 
-1. **Could a subagent handle this with a fresh context?** Dispatch when the work would need 5+ file reads or a wide search (the threshold in `~/.claude/CLAUDE.md` "When to Use Subagents"); do smaller steps inline, since each subagent re-reads context and costs a report to read back.
+1. **Would a subagent help?** Delegate when the context is large or the work runs in parallel; do the rest inline, since each subagent re-reads context and costs a report to read back.
 2. **Does a slash-command match?** Use it instead of reinventing.
-3. **Does a rule in `~/.claude/rules/` apply?** Apply it; the rules are already loaded, so there is no need to read them again.
+3. **Does a rule apply?** The ones in `~/.claude/rules/` are already loaded; read a `~/.claude/rules-ref/` file when its situation comes up.
 
 For independent units of work (3+ failing tests in different subsystems, multiple unrelated research questions), **dispatch in parallel** — multiple Agent calls in a single message run concurrently.
 

@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
-<title>How a Black Umbrella trial signup flows today</title>
+<title>How a cake order flows today</title>
 <!--
   digest page (rung 3). One self-contained file: no CDN, no external fonts, no network calls.
 
-  It works with scripts OFF. Telegram's viewer on iPhone runs CSS and blocks scripts
-  (measured 2026-10-05), so every tap control in this kit is HTML and CSS only:
+  It works with scripts OFF. Some chat app viewers on iPhone run CSS and block scripts
+  , so every tap control in this kit is HTML and CSS only:
     stepper    one radio (.pick) per step. A label opens the step, :checked shows it,
                and Back, Next and Done inside the step are labels for the other radios.
     tabs       .tabs holds radio + label + .panel triplets; :checked shows the panel.
@@ -197,12 +197,12 @@
 </head>
 <body>
 <main>
-  <div class="kicker">digest · 2 Oct 2026</div>
-  <h1>How a Black Umbrella trial signup flows today</h1>
-  <p class="answer"><b>7 steps, 1 open gap.</b> The signup reaches GHL and the bell. A finished onboarding reaches nothing in GHL.</p>
+  <div class="kicker">digest · example</div>
+  <h1>How a cake order flows today</h1>
+  <p class="answer"><b>7 steps, 1 open gap.</b> An order reaches the kitchen and the owner. A pickup starts nothing in the CRM.</p>
   <div class="counts">
     <div class="count"><strong>3</strong><span>systems</span></div>
-    <div class="count"><strong>3</strong><span>events per session</span></div>
+    <div class="count"><strong>3</strong><span>events per order</span></div>
     <div class="count gap"><strong>1</strong><span>open gap</span></div>
   </div>
 
@@ -216,97 +216,95 @@
   <input class="pick" type="radio" name="flow" id="s0" checked aria-label="All steps closed">
   <ol class="flow" id="flow">
     <li class="step" data-tone="purple"><input class="pick" type="radio" name="flow" id="s1"><span class="dot"></span><div class="card">
-      <div class="head"><label class="step-head" for="s1"><span class="n">1</span><span><span class="title">/trial page</span><span class="one">A visitor sends the form on blackumbrella.app/trial.</span></span><span class="chev">&#8250;</span></label><label class="shut" for="s0" aria-label="Close step 1"></label></div>
+      <div class="head"><label class="step-head" for="s1"><span class="n">1</span><span><span class="title">Order page</span><span class="one">A customer orders a cake on bakery.example/order.</span></span><span class="chev">&#8250;</span></label><label class="shut" for="s0" aria-label="Close step 1"></label></div>
       <div class="more"><div>
-        <p>The ad page ("We take all of your calls.") is live since 1 Oct 2026.</p>
-        <p>The page posts the form on the server to <code>POST /functions/v1/onboarding-api</code>.</p>
+        <p>The page asks for the cake, the date and a phone number.</p>
+        <p>It posts the form to <code>POST /api/orders</code>.</p>
         <div class="stepnav"><label class="btn primary" for="s2">Next</label><span class="where">1 of 7</span></div>
       </div></div></div></li>
     <li class="step" data-tone="blue"><input class="pick" type="radio" name="flow" id="s2"><span class="dot"></span><div class="card">
-      <div class="head"><label class="step-head" for="s2"><span class="n">2</span><span><span class="title">Onboarding API</span><span class="one">Operator Base makes a pre-filled onboarding session.</span></span><span class="chev">&#8250;</span></label><label class="shut" for="s0" aria-label="Close step 2"></label></div>
+      <div class="head"><label class="step-head" for="s2"><span class="n">2</span><span><span class="title">Orders API</span><span class="one">The shop app saves the order and its pickup slot.</span></span><span class="chev">&#8250;</span></label><label class="shut" for="s0" aria-label="Close step 2"></label></div>
       <div class="more"><div>
-        <p>The session lives in the Black Umbrella agency. It copies the template (row <code>eeee5555</code>) when it is made.</p>
-        <p>So a template change reaches new sessions only.</p>
+        <p>Each order copies the price list (row <code>eeee5555</code>) when it is made.</p>
+        <p>So a price change reaches new orders only.</p>
         <div class="stepnav"><label class="btn" for="s1">Back</label><label class="btn primary" for="s3">Next</label><span class="where">2 of 7</span></div>
       </div></div></div></li>
     <li class="step" data-tone="blue"><input class="pick" type="radio" name="flow" id="s3"><span class="dot"></span><div class="card">
-      <div class="head"><label class="step-head" for="s3"><span class="n">3</span><span><span class="title">Setup page</span><span class="one">The visitor goes to operatorbase.app/onboard/<wbr>&lt;code&gt;.</span></span><span class="chev">&#8250;</span></label><label class="shut" for="s0" aria-label="Close step 3"></label></div>
+      <div class="head"><label class="step-head" for="s3"><span class="n">3</span><span><span class="title">Payment page</span><span class="one">The customer pays a deposit at bakery.example/pay/<wbr>&lt;code&gt;.</span></span><span class="chev">&#8250;</span></label><label class="shut" for="s0" aria-label="Close step 3"></label></div>
       <div class="more"><div>
-        <p>The client answers the questions, then submits.</p>
-        <p>Since 2 Oct, the "Book kickoff call" button on the thank-you screen opens the Tech Support calendar (new sessions only).</p>
+        <p>The customer pays, then sees the pickup time.</p>
+        <p>The "Add to calendar" button on the thank-you screen saves the pickup slot.</p>
         <div class="stepnav"><label class="btn" for="s2">Back</label><label class="btn primary" for="s4">Next</label><span class="where">3 of 7</span></div>
       </div></div></div></li>
     <li class="step" data-tone="yellow"><input class="pick" type="radio" name="flow" id="s4"><span class="dot"></span><div class="card">
-      <div class="head"><label class="step-head" for="s4"><span class="n">4</span><span><span class="title">Webhook events</span><span class="one">"created", "started" and "completed" go to one GHL trigger.</span></span><span class="chev">&#8250;</span></label><label class="shut" for="s0" aria-label="Close step 4"></label></div>
+      <div class="head"><label class="step-head" for="s4"><span class="n">4</span><span><span class="title">Order events</span><span class="one">"placed", "paid" and "picked up" go to one CRM trigger.</span></span><span class="chev">&#8250;</span></label><label class="shut" for="s0" aria-label="Close step 4"></label></div>
       <div class="more"><div>
-        <div class="chain"><span>created</span><i>&rarr;</i><span>started: first answer</span><i>&rarr;</i><span>completed: submit</span></div>
-        <p>The cron job <code>onboarding-webhook-dispatch</code> sends them every minute. The first proof landed 49.2 s after the session was made.</p>
-        <p>Each session sends "created" once, ever. The target is GHL inbound webhook trigger <code>bbbb2222</code>.</p>
+        <div class="chain"><span>placed</span><i>&rarr;</i><span>paid: deposit in</span><i>&rarr;</i><span>picked up: at the counter</span></div>
+        <p>A job sends them every minute, so an event reaches the CRM within a minute.</p>
+        <p>Each order sends "placed" once. The target is CRM trigger <code>bbbb2222</code>.</p>
         <div class="stepnav"><label class="btn" for="s3">Back</label><label class="btn primary" for="s5">Next</label><span class="where">4 of 7</span></div>
       </div></div></div></li>
     <li class="step" data-tone="blue"><input class="pick" type="radio" name="flow" id="s5"><span class="dot"></span><div class="card">
-      <div class="head"><label class="step-head" for="s5"><span class="n">5</span><span><span class="title">Bell notices</span><span class="one">The agency owner sees "started" and "completed" in the System tab.</span></span><span class="chev">&#8250;</span></label><label class="shut" for="s0" aria-label="Close step 5"></label></div>
+      <div class="head"><label class="step-head" for="s5"><span class="n">5</span><span><span class="title">Kitchen screen</span><span class="one">The kitchen sees each paid order on its screen.</span></span><span class="chev">&#8250;</span></label><label class="shut" for="s0" aria-label="Close step 5"></label></div>
       <div class="more"><div>
-        <p>A database trigger fires when the client starts or submits. It uses the same rule as the webhook, so the bell and the webhook never disagree.</p>
-        <p>Only the agency owner gets it, once per session per event. No push and no email. Live since 2 Oct (PR #166).</p>
+        <p>The same rule decides the kitchen screen and the CRM event, so they never disagree.</p>
+        <p>Only the shop owner gets a notice, once per order. No push and no email.</p>
         <div class="stepnav"><label class="btn" for="s4">Back</label><label class="btn primary" for="s6">Next</label><span class="where">5 of 7</span></div>
       </div></div></div></li>
     <li class="step" data-tone="green"><input class="pick" type="radio" name="flow" id="s6"><span class="dot"></span><div class="card">
-      <div class="head"><label class="step-head" for="s6"><span class="n">6</span><span><span class="title">GHL workflow</span><span class="one">Only "created" passes the If/Else. Then the contact, the tag, the SMS and the email.</span></span><span class="chev">&#8250;</span></label><label class="shut" for="s0" aria-label="Close step 6"></label></div>
+      <div class="head"><label class="step-head" for="s6"><span class="n">6</span><span><span class="title">CRM workflow</span><span class="one">Only "placed" passes the If/Else. Then the contact, the tag, the SMS and the email.</span></span><span class="chev">&#8250;</span></label><label class="shut" for="s0" aria-label="Close step 6"></label></div>
       <div class="more"><div>
-        <p>"Trial Reminders Black Umbrella DFY" <code>aaaa1111</code>, v7, published 2 Oct at 16:08 UTC.</p>
-        <p>GHL inbound webhook triggers have no filter, so every event enters. The If/Else "Trial created only" passes <code>onboarding.created</code>.</p>
-        <div class="chain"><span>Create contact</span><i>&rarr;</i><span>Add tag bu trial dfy</span><i>&rarr;</i><span>SMS</span><i>&rarr;</i><span>Email</span></div>
-        <p>"started" and "completed" go to END. The workflow has no reminder waits yet.</p>
+        <p>"Cake Order Reminders" <code>aaaa1111</code>, version 3.</p>
+        <p>The trigger has no filter, so every event enters. The If/Else "New order only" passes <code>order.placed</code>.</p>
+        <div class="chain"><span>Create contact</span><i>&rarr;</i><span>Add tag cake order</span><i>&rarr;</i><span>SMS</span><i>&rarr;</i><span>Email</span></div>
+        <p>"paid" and "picked up" go to END.</p>
         <div class="stepnav"><label class="btn" for="s5">Back</label><label class="btn primary" for="s7">Next</label><span class="where">6 of 7</span></div>
       </div></div></div></li>
     <li class="break" aria-hidden="true">the trace breaks here</li>
     <li class="step gap" data-tone="red"><input class="pick" type="radio" name="flow" id="s7"><span class="dot"></span><div class="card">
-      <div class="head"><label class="step-head" for="s7"><span class="n">7</span><span><span class="title">Open gap: Onboarding Submitted URL</span><span class="one">On submit, Operator Base calls a URL that no workflow holds.</span></span><span class="chev">&#8250;</span></label><label class="shut" for="s0" aria-label="Close step 7"></label></div>
+      <div class="head"><label class="step-head" for="s7"><span class="n">7</span><span><span class="title">Open gap: Picked Up URL</span><span class="one">At pickup, the shop app calls a URL that no workflow holds.</span></span><span class="chev">&#8250;</span></label><label class="shut" for="s0" aria-label="Close step 7"></label></div>
       <div class="more"><div>
-        <p>The URL names GHL trigger <code>cccc3333</code>. No workflow holds it (58 of 58 checked).</p>
-        <p>"Onboarding Submitted Operator Base" <code>dddd4444</code> is a draft with no steps and no trigger. So a finished onboarding starts nothing in GHL.</p>
+        <p>The URL names CRM trigger <code>cccc3333</code>. No workflow holds it.</p>
+        <p>"Order Picked Up" <code>dddd4444</code> is a draft with no steps. So a pickup starts nothing in the CRM.</p>
         <div class="stepnav"><label class="btn" for="s6">Back</label><label class="btn" for="s0">Done</label><span class="where">7 of 7</span></div>
       </div></div></div></li>
   </ol>
 
-  <h2>On submit</h2>
-  <p class="lead">What a finished onboarding starts in GHL.</p>
+  <h2>At pickup</h2>
+  <p class="lead">What a pickup starts in the CRM.</p>
   <div class="tabs">
     <input class="pick" type="radio" name="submit" id="t-now" checked><label for="t-now">Today</label>
     <div class="panel">
-      <p><b>Nothing.</b> Operator Base calls trigger <code>cccc3333</code>, and no workflow holds it.</p>
-      <p>The trial workflow never learns that the client finished.</p>
+      <p><b>Nothing.</b> The shop app calls trigger <code>cccc3333</code>, and no workflow holds it.</p>
+      <p>The reminder workflow never learns that the cake left the shop.</p>
     </div>
     <input class="pick" type="radio" name="submit" id="t-fix"><label for="t-fix">After the fix</label>
     <div class="panel">
-      <p><b>One workflow.</b> "Onboarding Submitted" runs on its own trigger.</p>
-      <p>It is the place for the "stop the reminders" path.</p>
+      <p><b>One workflow.</b> "Order Picked Up" runs on its own trigger.</p>
+      <p>It is the place for the "ask for a review" path.</p>
     </div>
   </div>
 
   <details>
     <summary>How to close the gap (your call)</summary>
     <div class="fix"><ol>
-      <li>Build the "Onboarding Submitted" workflow in GHL: a trigger plus steps.</li>
-      <li>Point the Operator Base Submitted URL at the new trigger.</li>
-      <li>Put the "stop the reminders" path there, once the trial workflow has reminder waits.</li>
+      <li>Build the "Order Picked Up" workflow in the CRM: a trigger plus steps.</li>
+      <li>Point the shop app's Picked Up URL at the new trigger.</li>
+      <li>Add the "ask for a review" text there.</li>
     </ol></div>
   </details>
   <details>
     <summary>Ids and names</summary>
     <dl class="ids">
-      <dt>Trial workflow</dt><dd><code>aaaa1111</code></dd>
+      <dt>Reminder workflow</dt><dd><code>aaaa1111</code></dd>
       <dt>Its trigger</dt><dd><code>bbbb2222</code></dd>
       <dt>Gap trigger</dt><dd><code>cccc3333</code></dd>
       <dt>Draft workflow</dt><dd><code>dddd4444</code></dd>
-      <dt>Template row</dt><dd><code>eeee5555</code></dd>
-      <dt>Webhook cron</dt><dd><code>onboarding-webhook-dispatch</code></dd>
-      <dt>Bell trigger</dt><dd><code>trg_onboarding_submissions_notify_agency</code></dd>
+      <dt>Price list row</dt><dd><code>eeee5555</code></dd>
     </dl>
   </details>
 
-  <footer>Sources: memory bu-trial-page.md and ob-onboarding-bell-notices.md, worker report bg76 (2 Oct 2026). Nothing here is hosted; this file runs offline.</footer>
+  <footer>An invented example. Nothing here is hosted; this file runs offline.</footer>
 </main>
 <script>
 /* An extra, not a need: Play walks the stepper by itself. With scripts off, the Play button

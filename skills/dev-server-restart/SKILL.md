@@ -18,10 +18,12 @@ Skip for: production builds (use the deploy flow), one-shot scripts that don't h
 ## Invocation
 
 ```bash
-~/.claude/skills/dev-server-restart/restart.sh [PORT] [CWD] [PROBE_PATH]
+~/.claude/skills/dev-server-restart/restart.sh [--force-port] [PORT] [CWD] [PROBE_PATH]
 ```
 
 **Defaults:** `PORT=3000`, `CWD=$(pwd)`, `PROBE_PATH=/`
+
+**`--force-port`** (anywhere in the arguments): stop whatever listens on PORT even when it is not this worktree's server. Without it, another worktree's server is refused (exit 3). Use it only when you know the server on that port is stale and nobody else needs it; the better fix is this worktree's own port, `PORT=$(python3 ~/.claude/scripts/worktree-port.py)`.
 
 **Examples:**
 
@@ -43,19 +45,26 @@ PORT=4321 CWD=/path/to/astro-project PROBE=/blog \
 ## What the script does
 
 1. Detects package manager from lockfile (npm / pnpm / yarn / bun)
-2. Kills anything listening on the port (`lsof -ti tcp:PORT -sTCP:LISTEN`), and ONLY by port. It never kills by process name: other sessions' `vite`, `vitest` and `next dev` runs on other ports are left alone. A stale server of yours on a different port is not touched; pass that port.
+2. Asks `python3 ~/.claude/scripts/worktree-port.py --owner PORT --dir CWD` whose server holds the port, then:
+   - **mine** (every listener runs in this worktree): kills it (`lsof -ti tcp:PORT -sTCP:LISTEN`) and restarts, as before;
+   - **free**: just starts;
+   - **other** (another worktree's or another user's server): refuses with exit 3, names the owner's pid and folder, and stops nothing, unless `--force-port` is passed;
+   - the helper **missing** (an install without `~/.claude/scripts`): kills as before and prints a WARNING, because refusing there would break the skill on every such install and it has no worktree claims to protect;
+   - the helper present but **failing**: a listener is refused (exit 3), a free port is started.
+   It kills ONLY by port, never by process name: other sessions' `vite`, `vitest` and `next dev` runs on other ports are left alone. A stale server of yours on a different port is not touched; pass that port.
 3. Starts `$PM run dev` detached via `nohup`, logs to `/tmp/dev-server-<PORT>.log`
 4. Polls every 500ms for up to `TIMEOUT_S` (default 30s) until the port responds
 5. Smoke-tests the probe path, reports HTTP status + response size + elapsed time
 6. On 5xx, greps the log for error lines and surfaces the first 10
 
-Tests: `bash ~/.claude/skills/dev-server-restart/restart.test.sh` (fails if a `pkill`/`killall` comes back, and proves a runner on another port survives the kill step).
+Tests: `bash ~/.claude/skills/dev-server-restart/restart.test.sh` (fails if a `pkill`/`killall` comes back, proves a runner on another port survives the kill step, and runs the whole script with two throwaway git worktrees: other refuses and kills nothing, mine kills and restarts, free starts, `--force-port` kills, a missing helper warns and kills, a failing helper refuses a held port).
 
 ## Exit codes
 
 - `0` — server up, probe returned 2xx/3xx/4xx
 - `1` — server failed to start within timeout (last 30 log lines printed to stderr)
 - `2` — server up but probe returned 5xx (log error region printed to stderr)
+- `3`: refused, the port is held by a server this worktree does not own (or whose owner could not be checked); nothing was stopped. Another worktree's server may hold it, so do not stop it: run this worktree's own server on its own port, `PORT=$(python3 ~/.claude/scripts/worktree-port.py)`, or record the browser check as not run. Pass `--force-port` only when you know that server is stale and nobody else needs it.
 
 ## Output shape
 
@@ -65,7 +74,7 @@ Do NOT paste the full log into the conversation — the script already extracts 
 
 ## Edge cases handled by the script
 
-- **Port already held by a non-dev process** — `lsof` kills whatever is there; if you don't want that, check before invoking
+- **Port already held by another worktree's server or a non-dev process**: refused (exit 3); see exit code `3` for what to do instead
 - **HTTPS-only dev** — script probes HTTP; if your dev runs HTTPS, modify the curl line in `restart.sh`
 - **Different package manager** — auto-detected from lockfile
 - **Hot-reload triggered by kill** — the poll loop handles this naturally

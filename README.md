@@ -4,64 +4,27 @@
 
 # Zalo's Claude Code Setup
 
-> One command to turn Claude Code into a production-grade AI engineering environment.
+The setup I use to build production software with Claude Code: agents that plan, build and check each other, commands that run a whole task, and hooks that stop the mistakes a long session always makes.
 
-Custom agents, skills, commands, MCP servers, auto-formatting hooks, and workflow automation — all preconfigured and ready to go.
+<!-- counts:start -->
+**8 agents, 16 commands, 15 skills, 20 hooks, 5 rules with 11 references, 2 workflows, 3 MCP servers.**
+<!-- counts:end -->
 
----
+Every number and table on this page is built from the files in this repo (`tools/inventory.py`), so it cannot drift.
 
-## Interactive Architecture
-
-See how the pieces fit together: 7 agents, 12 shared rules (+ on-demand `rules-ref/`), 9 commands, 9 skills, 3 workflows, hooks, MCP servers — plus animated request flows (`/autopilot`, `/bug`, `/qa-loop`, `/brainstorm`, `/plan`).
-
-**→ [Open the interactive visualization](https://zalogarcia.github.io/zalo-claude-code-setup/visualization/)**
+**[Open the interactive map](https://zalogarcia.github.io/zalo-claude-code-setup/visualization/)**: click a piece to see what it does, or pick a flow to watch a request travel through the system.
 
 <p align="center">
   <a href="https://zalogarcia.github.io/zalo-claude-code-setup/visualization/">
-    <img src="docs/visualization/preview/dark.png" alt="Zalo's Claude Code Setup — interactive architecture diagram" width="100%">
+    <img src="docs/visualization/preview/dark.png" alt="Interactive map of the setup" width="100%">
   </a>
 </p>
 
-Click any node to inspect its contract (completion markers, `@`-includes, dispatches). Pick a flow from the dropdown to watch a request travel through the system. Works on mobile with a vertical storyboard mode.
-
 ---
 
-## Recommended Workflow
+## Install
 
-This is how I use Claude Code to get the best results on any task:
-
-```
-Plan + Research  -->  Optimize Plan  -->  Execute in Phases  -->  Verify + Test  -->  Repeat
-```
-
-1. **Plan + Research** — Before touching code, have Claude research the problem and produce a written plan (`safe-planner` agent or `/plan`). Understand the blast radius.
-2. **Optimize the plan** — Review the plan, ask questions, refine. Get alignment before execution.
-3. **Execute in phases** — Break the work into small, shippable phases. Implement one phase at a time.
-4. **Verify + test after each phase** — Run builds, tests, and visual checks (`live-test` agent) after every phase. Never stack unverified changes.
-5. **Continue implementing** — Move to the next phase only after the current one passes.
-6. **Run QA multiple times** — Use the `qa-agent` repeatedly until all bugs are fixed. Don't ship until it passes clean.
-
-This loop ensures nothing slips through. Plan first, execute small, verify always.
-
----
-
-## Quick Install
-
-### Prerequisites
-
-Make sure these are installed first:
-
-| Tool              | Install Command                                          | Purpose                                                          |
-| ----------------- | -------------------------------------------------------- | ---------------------------------------------------------------- |
-| **Node.js + npm** | [nodejs.org](https://nodejs.org/) or `brew install node` | Required for MCP servers and npx                                 |
-| **Python 3**      | `brew install python3`                                   | Required for hook scripts (gitleaks guard, SQL guard, stop-hook) |
-| **jq**            | `brew install jq`                                        | Required for hook JSON parsing                                   |
-| **Prettier**      | `npm install -g prettier`                                | Auto-formats TS/JS/CSS/JSON/MD/HTML on every edit                |
-| **Ruff**          | `pip install ruff`                                       | Auto-formats and lints Python on every edit                      |
-| **uv**            | `pip install uv`                                         | Optional — used by some skills' Python scripts                   |
-| **Git**           | `brew install git`                                       | Required for cloning this repo                                   |
-
-### Run the Installer
+You need [Claude Code](https://code.claude.com/docs/en/overview), `python3` (3.9 or newer), `jq` and `git`.
 
 ```bash
 git clone https://github.com/zalogarcia/zalo-claude-code-setup.git
@@ -69,365 +32,251 @@ cd zalo-claude-code-setup
 ./install.sh
 ```
 
-The installer will:
+Then restart Claude Code.
 
-1. **Back up** all your existing Claude Code configs to `~/.claude/backups/`
-2. **Copy** agents to `~/.claude/agents/`
-3. **Copy** commands to `~/.claude/commands/`
-4. **Copy** skills to `~/.claude/skills/` and workflows to `~/.claude/workflows/`
-5. **Install** global `CLAUDE.md` to `~/.claude/`
-6. **Merge** hooks into `~/.claude/settings.json` (preserves your existing hooks)
-7. **Merge** MCP servers into `~/.claude.json` (skips servers you already have)
-8. **Prompt for API keys** — enters them directly into MCP server configs where they're needed
-9. **Create** `~/.claude/settings.local.json` with env var placeholders for Bash tools (if not exists)
+What the installer does:
 
-Safe to run multiple times — it deduplicates and never overwrites your existing configs.
+1. It copies the pieces to `~/.claude/`. A file of yours with the same name is saved first in `~/.claude/backups/claude-code-setup/original/`.
+2. It **keeps your `CLAUDE.md`** and adds one line that imports this setup's version. With no `CLAUDE.md`, it installs this one.
+3. It **merges** the hooks into your settings and the MCP servers into `~/.claude.json`. What you have stays as it is.
+4. It asks for no keys and writes no keys.
 
-> **Important:** MCP servers need actual API key values directly in `~/.claude.json`. The `${VAR}` syntax does NOT work for MCP env vars — it only works for Bash tool sessions. The installer handles this for you by prompting during setup.
+Run it again after a `git pull` to update. `./install.sh --no-mcp` leaves your MCP servers alone.
 
----
+To remove it: `./uninstall.sh`. It takes out only what it added and puts your own files back.
 
-## API Keys: How to Get Them
+### Optional tools
 
-The installer will prompt you for these during setup. Here's how to get each one:
+Each hook stays silent when its tool is missing.
 
-### GitHub Personal Access Token (required for GitHub MCP)
+| Tool | What it turns on |
+| --- | --- |
+| `gitleaks` | The secret scan on every commit and push |
+| `prettier` | Formatting of TS, JS, CSS and JSON on save |
+| `ruff` | Formatting of Python on save |
+| `node` | The Playwright browser server, the diagram and page tools |
+| `ffmpeg` | The video and audio commands |
 
-1. Go to [github.com/settings/tokens](https://github.com/settings/tokens?type=beta)
-2. Click **"Generate new token"** (Fine-grained token recommended)
-3. Give it a name like `claude-code`
-4. Set expiration (90 days recommended)
-5. Under **Repository access**, select the repos you want Claude to access
-6. Under **Permissions**, grant: `Contents` (read/write), `Pull requests` (read/write), `Issues` (read/write)
-7. Click **Generate token** and copy it
+### Before you start
 
-### Supabase Access Token (required for Supabase MCP)
-
-1. Go to [supabase.com/dashboard/account/tokens](https://supabase.com/dashboard/account/tokens)
-2. Click **"Generate new token"**
-3. Give it a name like `claude-code`
-4. Copy the token (starts with `sbp_`)
-
-### Cloudflare API Token (optional — for cf-crawl website scraping skill)
-
-1. Go to [dash.cloudflare.com/profile/api-tokens](https://dash.cloudflare.com/profile/api-tokens)
-2. Click **"Create Token"**
-3. Use the **"Edit Cloudflare Workers"** template (or create custom with Browser Rendering permissions)
-4. Copy the token
-5. Find your Account ID in the Cloudflare dashboard sidebar
-
-### Where Keys End Up
-
-| Key              | Location                                   | Used By                   |
-| ---------------- | ------------------------------------------ | ------------------------- |
-| GitHub PAT       | `~/.claude.json` > mcpServers.github.env   | GitHub MCP server         |
-| Supabase token   | `~/.claude.json` > mcpServers.supabase.env | Supabase MCP server       |
-| Cloudflare token | `~/.claude/settings.local.json` > env      | cf-crawl skill (via Bash) |
-
-`~/.claude.json` is local-only and never committed to git. `settings.local.json` is `chmod 600` (owner-only).
-
-### Restart Claude Code
-
-Close and reopen Claude Code to pick up all changes.
+- **Models.** The thinking agents and some workflow steps use `fable`, the rest `opus`. If your plan has no Fable access, replace `fable` with `opus` in `~/.claude/agents/`, `commands/autopilot.md` and `workflows/`: `grep -rln fable ~/.claude/agents ~/.claude/commands ~/.claude/workflows`.
+- **macOS first.** I work on a Mac with zsh. The agents, commands and most hooks work on Linux too. The two macOS hooks switch themselves off elsewhere.
+- **Your stack.** `CLAUDE.md` names my defaults (Next.js, Supabase, Stripe, Vercel). Change that section to yours.
 
 ---
 
-## What's Included
-
-### Custom Agents (7)
-
-| Agent                   | What It Does                                                                                                                                                                                |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **qa-agent**            | Audits code for real, reproducible bugs. Categorizes by severity (critical/high/medium/low). Run it after every feature.                                                                    |
-| **safe-planner**        | Reads all related code, maps dependencies and risks, produces a rollback-ready plan. Use before any non-trivial change.                                                                     |
-| **live-test**           | Opens the app in a real browser via Playwright. Screenshots happy path, edge cases, and 3 responsive breakpoints.                                                                           |
-| **frontend-specialist** | Builds production-quality UI with Aceternity UI and shadcn/ui MCP access. Reads Apple HIG principles before coding.                                                                         |
-| **bug-fix**             | Traces the full user flow to find root cause. Reads all related code and crafts a comprehensive fix plan before changes.                                                                    |
-| **outcomes-grader**     | Grades plans and artifacts against the engineering-principles rubric. Returns PASS/FAIL with quoted evidence per outcome.                                                                   |
-| **brainstorm**          | Deep-thinking agent that challenges assumptions, eliminates complexity, and stress-tests plans using first principles, Elon Musk's 5-step philosophy, inversion, and second-order thinking. |
-
-### Commands (9)
-
-Slash commands for workflow automation. Invoke with `/<command-name>`.
-
-| Command             | What It Does                                                                                           |
-| ------------------- | ------------------------------------------------------------------------------------------------------ |
-| **autopilot**       | Autonomous multi-phase orchestrator: plan → implement → QA → commit                                    |
-| **autopilot-merge** | Consolidates completed autopilot worktrees back into the main branch                                   |
-| **go-live**         | Activation & live-verification bridge: executes the activation runbook (flags, migrations, deploys), checkpoints vendor-console steps, then proves the feature live with the traffic harness + live-test campaign |
-| **goal**            | Goal-driven convergence loop: pin goal + acceptance criteria to `.claude/GOAL.md`, implement → live-verify → repeat until every criterion passes |
-| **bug**             | Bug-fix workflow: trace, diagnose, fix, validate                                                       |
-| **qa-loop**         | Iterative audit-and-fix loop — finds and fixes bugs until the codebase is clean                        |
-| **plan**            | Plan something with brainstorm + principles verification                                               |
-| **brainstorm**      | Deep-analyze a problem, plan, or decision with first principles, inversion, and structured elimination |
-| **redesign**        | Redesign an existing UI through collaborative brainstorming, mockup options, implementation, and visual verification |
-
-### Skills (9)
-
-| Skill                   | What It Does                                                                                                                                                                                                                                                        |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **typecheck-and-build** | Standardizes `tsc --noEmit` + production build with smart failure-region extraction and consistent exit codes.                                                                                                                                                      |
-| **commit-with-heredoc** | Encodes correct `$(cat <<'EOF' … EOF)` quoting for multi-line conventional commits with Co-Authored-By trailer.                                                                                                                                                     |
-| **dev-server-restart**  | Shell script that kills any stale dev server on a port, restarts via `nohup`, polls for readiness, smoke-tests a route.                                                                                                                                             |
-| **autopilot-collect**   | Used by `/autopilot` worktrees to bundle their diff + decisions log into a single review-ready artifact.                                                                                                                                                            |
-| **frontend-design**     | Anti-slop aesthetic guidelines. Bold design direction, distinctive typography, no generic AI look. (Opt-in via frontend chain.)                                                                                                                                     |
-| **create-skill**        | Author a new Claude Code skill following the established pattern — decision tree, form factor, template, registration.                                                                                                                                              |
-| **cf-crawl**            | Scrape websites via Cloudflare Browser Rendering API. Single page (sync) or multi-page crawl (async).                                                                                                                                                               |
-| **live-test-campaign**  | Master live-test campaign against a deployed app: design-review the code first, enumerate edge cases by lifecycle stage, split live-vs-lab, then run a cheapest-first phase ladder with positive-evidence discipline and state neutralization.                      |
-| **repo-init**           | Scaffold per-repo excellence: scan the codebase, verify (actually run) build/test/typecheck commands, and generate `.claude/CLAUDE.md`, path-scoped rules, and `.claude/VERIFY.md` — the manifest of deploy surfaces + the proof signal each deploy claim requires. |
-
-### Workflows (3)
-
-Deterministic multi-agent scripts at `~/.claude/workflows/`, run via Claude Code's Workflow tool. Commands delegate to them and fall back to inline agent dispatch when workflows are unavailable.
-
-| Workflow           | What It Does                                                                                                                                                                                                                                                                                    |
-| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **qa-audit**       | Read-only audit backing `/qa-loop`: 6 parallel finder agents (correctness, wiring, error-handling, security, stubs, types-edges) + 2-skeptic adversarial verification — returns only confirmed bugs. Dead finder/skeptic agents mark the verdict UNTRUSTED instead of counting as a clean pass. |
-| **plan-verify**    | Plan Verification Loop backing `/plan`: brainstorm critique + principles grading in parallel, then at most one `safe-planner` revision pass.                                                                                                                                                    |
-| **fable-insights** | Self-audit: one deep-analysis agent per Claude Code session transcript (args `{days}`), producing a friction report + proposed config diffs. Run interactively when you want a usage audit.                                                                                                     |
-
-### Shared Rules (12 + on-demand `rules-ref/`)
-
-Authoritative reference docs at `~/.claude/rules/`. Commands and agents `@`-include them; the main thread reads them when the situation applies. Built from the best of `gsd-build/get-shit-done` + `obra/superpowers`.
-
-| Rule                          | What It Governs                                                                                                  |
-| ----------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| **agent-contracts.md**        | H2 completion markers + DONE / DONE_WITH_CONCERNS / NEEDS_CONTEXT / BLOCKED status protocol                      |
-| **gates.md**                  | 4 workflow gate types (pre-flight / revision / escalation / abort) + 5-step Verification Gate                    |
-| **checkpoints.md**            | Human-in-loop XML schema (`checkpoint:human-verify` / `:decision` / `:human-action`)                             |
-| **verification-patterns.md**  | "Existence ≠ Implementation" — stub-detection greps + wiring checks                                              |
-| **anti-patterns.md**          | Universal failure modes (placeholders, silent partial completion, drift) + No-Placeholders list                  |
-| **questioning.md**            | Dream-extraction philosophy for requirements gathering                                                           |
-| **context-budget.md**         | PEAK / GOOD / DEGRADING / POOR tier behaviors + degradation warning signs                                        |
-| **when-to-parallelize.md**    | 4-criteria decision rule for parallel agent dispatch                                                             |
-| **problem-solving.md**        | When-stuck dispatch table (inversion / simplification / meta-pattern) + 3+ Fixes Rule                            |
-| **git-safety.md**             | Staging discipline, pre-op checks, destructive-op approval                                                       |
-| **database-safety.md**        | Additive-only migrations + expand-contract pattern for breaking schema changes                                   |
-| **testing-safety.md**         | Admin-account-only rule for live-system tests; no fake users against production                                  |
-
-On demand in `~/.claude/rules-ref/` (not auto-loaded; the commands and agents that need them `@`-include or read them), moved out of `rules/` on 2026-09-23 so every session stops paying for them:
-
-| Rule                          | What It Governs                                                                                                  |
-| ----------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| **api-retry.md**              | Exponential-backoff + circuit-breaker protocol for transient Anthropic API errors during agent dispatch          |
-| **engineering-principles.md** | Rubric `outcomes-grader` uses to score plans (architectural coherence, scope integrity, failure resilience, ...) |
-| **plan-verification.md**      | Two-gate verification loop (brainstorm + outcomes-grader) applied after every `safe-planner` plan                |
-
-### Meta-Rule (Session-Start Re-injection)
-
-`~/.claude/META_RULE.md` is automatically re-injected at every `startup`, `/clear`, and `/compact` via the `session-start.sh` hook. It names the available primitives (subagents, slash commands, skills, shared rules) and the discipline for routing work — so the orchestrator never forgets the system's shape. Edit freely; the hook reads it fresh each time.
-
-### MCP Servers (4)
-
-| Server         | What It Does                                                                                                    |
-| -------------- | --------------------------------------------------------------------------------------------------------------- |
-| **context7**   | Documentation lookup for any library or framework (React, Next.js, Supabase, etc.). Always up-to-date.          |
-| **playwright** | Browser automation — navigate, click, fill forms, screenshot. Powers the `live-test` agent.                     |
-| **github**     | Full GitHub API — create PRs, manage issues, search code, push files. Requires `GITHUB_PAT`.                    |
-| **supabase**   | Manage Supabase projects — run SQL, deploy edge functions, manage migrations. Requires `SUPABASE_ACCESS_TOKEN`. |
-
-### Optional add-ons for large codebases
-
-This setup deliberately ships a lean MCP server list. If you work in large codebases (5,000+ files, deep call chains, hard-to-grep architecture), two community MCPs add real leverage on top:
-
-- **[repo-graphrag](https://github.com/yumeiriowl/repo-graphrag-mcp)** — code-aware knowledge graph using Tree-sitter + LightRAG. Lets Claude answer architecture questions ("where does the auth token flow?") and produce structurally-aware plans without grepping the whole tree. A global git post-commit hook keeps the graph fresh.
-- **[mcp-server-qdrant](https://github.com/qdrant/mcp-server-qdrant)** — local semantic memory. Stores patterns, decisions, and solutions across conversations so Claude doesn't relearn your house style every session.
-
-Both run locally (no external API). Add them to `~/.claude.json` under `mcpServers` after install. Skip if your codebase is small enough that grep is faster than indexing.
-
-### xbar Menu Bar Plugins
-
-macOS menu bar integration via [xbar](https://xbarapp.com/):
-
-| Plugin                           | What It Does                                                      |
-| -------------------------------- | ----------------------------------------------------------------- |
-| **001-shortcuts.1d.sh**          | Custom keyboard shortcuts menu for common Claude Code operations  |
-| **002-clipboard-snippets.1d.sh** | Clipboard snippet manager for reusable prompts and code fragments |
-
-Plus 21 helper scripts in `scripts/` for launching Claude Code sessions in specific project contexts, clipboard-based prompt workflows (plan-first, bug-fix, verify), and window layout capture/restore.
-
-### Memory Files
-
-Curated design principles and learned patterns that persist across all conversations:
-
-| File                                 | What It Contains                                                                                          |
-| ------------------------------------ | --------------------------------------------------------------------------------------------------------- |
-| **apple_hig_design_principles.md**   | 87 standards across 26 sections from Apple HIG — the frontend agent reads this before writing any UI code |
-| **apple_hig_menu_bar_principles.md** | Menu bar anatomy, ordering, labeling, shortcuts from Apple HIG                                            |
-| **feedback_finetuning_style.md**     | Learned response style preferences for training data generation                                           |
-
-### Hooks (Auto-Formatting + Guards)
-
-Every time Claude edits a code file, it's automatically formatted before you see it — no-op-aware, and when a rewrite actually happens the hook tells Claude to re-read before its next edit (markdown/HTML are exempt: prose reflow kept corrupting plan files and deliverables):
-
-| File Types                                 | Formatter                    | Install                   |
-| ------------------------------------------ | ---------------------------- | ------------------------- |
-| `.ts` `.tsx` `.js` `.jsx` `.css` `.json`   | **Prettier** (via `prettier-format.sh`) | `npm install -g prettier` |
-| `.py`                                      | **Ruff** (format + lint fix) | `pip install ruff`        |
-
-Three guard hooks enforce rules at the tool layer — prose rules get skipped under momentum; hooks don't (`rules-ref/` holds the on-demand references, e.g. `persuasion-principles.md`):
-
-| Hook                  | Fires On                   | What It Enforces                                                                                                                                                                                     |
-| --------------------- | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **gitleaks-guard**    | Every Bash command         | Blocks `git commit`/`push` if gitleaks finds secrets in the staged changes; also blocks destructive git ops (`reset --hard`, `checkout .`, `restore .`, `clean -f`, `stash`) without explicit user approval — one subagent's mass revert once wiped 11 sibling agents' work. |
-| **sql-guard** (v2)    | Supabase MCP `execute_sql` | Blocks multi-statement SQL; holds the session's first data query until the schema is consulted; validates every query's table names against the repo's `docs/SCHEMA-PROD.md` snapshot and flags >7-day-stale snapshots. |
-| **agent-model-guard** | Every Agent/Task dispatch  | Enforces the subagent model-split policy: blocks model-less dispatches of built-in agent types on Fable sessions (they'd silently inherit Fable and burn the session limit — 12 mid-wave kills in one audit week). |
-
-### Global CLAUDE.md
-
-Behavioral rules that make Claude Code significantly more effective:
-
-- **Self-learning** — When you correct Claude, it saves the lesson to prevent repeating mistakes
-- **Project init** — The `repo-init` skill scaffolds `.claude/CLAUDE.md`, path-scoped `.claude/rules/`, and `.claude/VERIFY.md` — a per-repo verification manifest listing every deploy surface and THE proof signal that a change is actually live on it (prevents "deploy verified" claims that cite the wrong pipeline's green run). Commands in the manifest are verified by actually running them, never guessed.
-- **Frontend chain (opt-in)** — For UI work, optionally invoke the chain: design search → aesthetic guidelines → specialist agent (with Aceternity UI + shadcn/ui MCP access + Apple HIG principles) → visual verification
-- **Verification-first** — Claude proves changes work (build, test, screenshot) instead of saying "this should work". Coverage claims ("all X handled") additionally require a measured denominator — N of N plus the method — because audits show coverage claims, not correctness claims, are where overclaiming happens
-- **Context survival** — Plans are written to files so they survive compaction and session transfers
-- **Subagent orchestration** — Complex work is delegated to specialized agents, keeping the main context clean
-- **Compact + plan files** — long workflows write to `docs/PLAN.md` so they survive `/compact` and context limits
-
----
-
-## Frontend Workflow (Opt-In)
-
-When you ask Claude to build non-trivial UI (a new page, a component-library piece, a visual redesign), consider invoking this chain. It's opt-in — skip for trivial copy/style tweaks:
-
-1. **`frontend-design` skill** — Applies anti-slop aesthetic principles (no generic Inter + purple gradient)
-2. **`frontend-specialist` agent** — Builds production-quality code with Aceternity UI + shadcn/ui component libraries, applies Apple HIG-quality design principles throughout
-3. **`live-test` agent** — Opens a browser and screenshots the result for visual verification
-
----
-
-## Default Tech Stack
-
-When you don't specify, Claude defaults to:
-
-| Layer               | Default                                       |
-| ------------------- | --------------------------------------------- |
-| **Frontend**        | React + TypeScript + Tailwind CSS             |
-| **Backend**         | Supabase (Edge Functions, Auth, RLS, Storage) |
-| **Payments**        | Stripe                                        |
-| **Deployment**      | Vercel or Supabase hosting                    |
-| **Package manager** | npm                                           |
-| **Testing**         | Vitest for unit, Playwright for e2e           |
-
----
-
-## Dependencies Summary
-
-Everything you need to install for the full setup to work:
-
-```bash
-# System tools (macOS)
-brew install node python3 jq git
-
-# Global npm packages
-npm install -g prettier
-
-# Python packages
-pip install ruff uv
-```
-
-| Dependency    | Required By                                | Required?   |
-| ------------- | ------------------------------------------ | ----------- |
-| Node.js + npm | MCP servers (github, supabase, playwright) | Yes         |
-| Python 3      | Hook scripts (gitleaks, SQL guard, agent-model guard, stop) | Yes         |
-| jq            | Hook JSON parsing                          | Yes         |
-| Git           | Installer (clones this repo)               | Yes         |
-| Prettier      | Auto-format hook (TS/JS/CSS/JSON — md/html exempt) | Recommended |
-| Ruff          | Auto-format hook (Python)                  | Recommended |
-| uv/uvx        | Optional — Python tooling for some skills  | Optional    |
-
-If a recommended tool is missing, the relevant hook or MCP will silently skip — nothing breaks.
-
----
-
-## File Structure
+## How I work
 
 ```
-.
-├── README.md
-├── install.sh                        # One-command installer (backs up first)
-├── uninstall.sh                      # Restore from backup
-├── CLAUDE.md                         # Global behavioral instructions
-├── META_RULE.md                      # Re-injected on every session-start / /clear / /compact
-├── agents/
-│   ├── qa-agent.md                   # Bug auditor
-│   ├── safe-planner.md               # Risk-aware planner
-│   ├── live-test.md                  # Browser verification
-│   ├── frontend-specialist.md        # UI builder (Aceternity + shadcn MCPs)
-│   ├── bug-fix.md                    # Root cause tracer
-│   ├── outcomes-grader.md            # Plan/artifact rubric grader
-│   └── brainstorm.md                 # Deep-thinking problem analyzer
-├── commands/
-│   ├── autopilot.md                  # Autonomous multi-phase orchestrator
-│   ├── autopilot-merge.md            # Consolidate autopilot worktrees back into main
-│   ├── bug.md                        # Bug trace + diagnose + fix + validate
-│   ├── qa-loop.md                    # Iterative audit-and-fix loop
-│   ├── plan.md                       # Plan with brainstorm + principles verification
-│   └── brainstorm.md                 # Deep-analyze problems and plans
-├── skills/
-│   ├── typecheck-and-build/
-│   │   └── SKILL.md                  # tsc + build with smart failure-region extraction
-│   ├── commit-with-heredoc/
-│   │   └── SKILL.md                  # Correct heredoc quoting for multi-line commits
-│   ├── dev-server-restart/
-│   │   ├── SKILL.md                  # Dev-server restart contract
-│   │   └── restart.sh                # Kill+nohup+poll+smoke-test executable
-│   ├── autopilot-collect/
-│   │   ├── SKILL.md                  # Bundle worktree diff + decisions log
-│   │   └── collect.sh                # Collection runner
-│   ├── frontend-design/
-│   │   └── SKILL.md                  # Anti-slop aesthetics
-│   ├── create-skill/
-│   │   └── SKILL.md                  # Meta-skill: author new skills with the established pattern
-│   ├── cf-crawl/
-│   │   └── SKILL.md                  # Web scraper
-│   ├── live-test-campaign/
-│   │   └── SKILL.md                  # Master live-test campaign methodology
-│   └── repo-init/
-│       └── SKILL.md                  # Per-repo scaffold: CLAUDE.md + rules + VERIFY.md manifest
-├── workflows/
-│   ├── qa-audit.js                   # Parallel bug hunt + adversarial verify (backs /qa-loop)
-│   ├── plan-verify.js                # Two-gate plan verification (backs /plan)
-│   └── fable-insights.js             # Session self-audit: friction report + proposed config diffs
-├── hooks/
-│   ├── settings.json                 # Hook configuration (formatters, guards, session-start)
-│   ├── continue-if-incomplete.py     # Stop hook: nudge Claude if it halts mid-task
-│   ├── reset-stop-counter.sh         # UserPromptSubmit hook: reset nudge counter
-│   ├── session-start.sh              # SessionStart hook: inject META_RULE.md
-│   ├── gitleaks-guard.py             # PreToolUse hook: block git commit/push if gitleaks finds secrets
-│   └── sql-guard.py                  # PreToolUse hook: block multi-statement SQL + schema-first hold
-├── scripts/
-│   ├── statusline.sh                 # Status line for the Claude Code TUI
-│   └── repo-drift-check.sh           # List repos missing the .claude scaffold (pairs with repo-init)
-├── mcp/
-│   ├── mcp-servers.json              # MCP server configs
-│   └── env-template.json             # API key placeholders
-├── .archive/                         # Deprecated subprojects (orchestrator, autoloop-dashboard)
-└── xbar/
-    └── plugins/
-        ├── 001-shortcuts.1d.sh       # Keyboard shortcuts menu
-        ├── 002-clipboard-snippets.1d.sh  # Clipboard snippets
-        └── scripts/                  # 21 helper scripts (launchers, clips, layout)
+Plan  ->  Challenge the plan  ->  Build in small steps  ->  Verify each step  ->  Repeat
 ```
+
+1. `/plan` writes a plan, then two agents attack it: one challenges the idea, one grades it against a rubric.
+2. `/autopilot` builds it in a separate worktree, with QA after each phase.
+3. `/qa-loop` audits and fixes until no real bug is left.
+4. `live-test` opens the result in a browser.
+5. `/go-live` turns it on and proves it with real traffic.
+
+Three ideas hold it together:
+
+- **The one who builds is not the one who checks.** A fresh agent, on another model where possible, verifies the work and picks its own proof.
+- **"Done" needs evidence.** A command that ran in this turn, with its output. "All of them" needs a count.
+- **A rule that matters becomes a hook.** Prose is forgotten an hour into a session. A hook fires every time.
 
 ---
 
-## Uninstall
+## What is inside
 
-Restores everything from the backup created during install:
+### Agents
 
-```bash
-./uninstall.sh
-```
+<!-- agents:start -->
+| Agent | What it does |
+| --- | --- |
+| `brainstorm` | Challenges a plan or a decision: first principles, inversion, second-order effects |
+| `bug-fix` | Traces the full user flow to the root cause and writes a fix plan before anything changes |
+| `frontend-specialist` | Builds UI: components, styling, responsive layout, accessibility |
+| `image-craft-expert` | Writes image prompts and generates the images |
+| `live-test` | Opens the app in a real browser with Playwright and checks it with screenshots |
+| `outcomes-grader` | Grades a plan or a result against a rubric, PASS or FAIL with quoted evidence |
+| `qa-agent` | Audits a change for real bugs. Every finding carries a severity, its origin and its bug class |
+| `safe-planner` | Reads all related code, maps the risks and writes a plan you can roll back |
+<!-- agents:end -->
 
-Handles both scenarios:
+### Commands
 
-- **Had existing configs** — Restores them from backup
-- **Fresh install** — Cleanly removes everything that was added
+<!-- commands:start -->
+| Command | What it does |
+| --- | --- |
+| `/autopilot-merge` | Merge finished autopilot branches, one merge commit each |
+| `/autopilot` | Plan, implement, QA and commit a whole task on its own, in a worktree |
+| `/brainstorm` | Think a problem through and challenge the assumptions |
+| `/bug` | Trace, diagnose, fix, validate |
+| `/deepen` | Make a brief deeper, not bigger, before the work starts |
+| `/enhance-audio` | Clean up the audio of a video or audio file with FFmpeg |
+| `/ghl-upload` | Upload files to a GoHighLevel media library |
+| `/go-live` | Turn a built feature on, then prove it live |
+| `/goal` | Write a goal with acceptance criteria, then work until every criterion passes |
+| `/nano-banana` | Generate images with the Gemini image CLI |
+| `/optimize-video` | Compress a video and upload it to Supabase Storage |
+| `/plan` | Write a plan, then have it challenged and graded |
+| `/qa-loop` | Audit and fix until no real bug remains |
+| `/redesign` | Redesign an existing UI: options first, then build and check |
+| `/transcribe` | Transcribe audio or video with Whisper |
+| `/view-video` | Pull frames from a video so Claude can see it |
+<!-- commands:end -->
+
+### Skills
+
+<!-- skills:start -->
+| Skill | What it does |
+| --- | --- |
+| `autopilot-collect` | Lists what your autopilot runs did and which are ready to merge |
+| `cf-crawl` | Scrapes a page or a whole site through Cloudflare Browser Rendering |
+| `commit-with-heredoc` | Multi-line commits with correct quoting and a line that says how the change was verified |
+| `create-skill` | Writes a new skill, or tells you that you do not need one |
+| `dev-server-restart` | Restarts the dev server of this worktree by port and waits until it answers |
+| `digest` | Explains something in plain text, plus one exact diagram or one self-contained page |
+| `dub-video` | Dubs a video into another language with ElevenLabs |
+| `frontend-design` | Design direction that does not look like a template (by Anthropic) |
+| `infographics` | Educational one-page graphics with gpt-image-2 |
+| `live-test-campaign` | A full live test of a shipped feature: design review first, cheapest checks first |
+| `repo-init` | Sets up a repo for Claude: CLAUDE.md, rules, and VERIFY.md with the proof each deploy needs |
+| `schema-snapshot` | Writes your Supabase production schema to docs/SCHEMA-PROD.md, so SQL is never guessed |
+| `seedance` | Generates video clips with Seedance 2.0 |
+| `seedance-video-prompt-builder` | Turns a brief into a shot by shot Seedance prompt |
+| `typecheck-and-build` | Runs the typecheck and the build, and shows only the part that failed |
+<!-- skills:end -->
+
+Some skills call a paid API and need your own key in your environment: `infographics` and `image-craft-expert` (`OPENAI_API_KEY`), `seedance` (`SEGMIND_API_KEY`), `dub-video` (`ELEVENLABS_API_KEY`), `cf-crawl` (`CF_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`).
+
+### Hooks
+
+All of them are wired by the installer. A guard that blocks always says why and what to do instead. None of them approves a tool call for you.
+
+<!-- hooks:start -->
+| Hook | What it does |
+| --- | --- |
+| `agent-model-guard.py` | Blocks a built-in agent with no model on a Fable session, so a big wave does not eat your limit |
+| `case-collision-guard.py` | Blocks a write that would replace a file whose name differs only by letter case |
+| `continue-if-incomplete.py` | Nudges Claude when a turn stops in the middle of the work |
+| `edge-deploy-guard.py` | Blocks an edge function deploy that would double every backslash |
+| `emdash-guard.py` | When your brief bans em dashes, catches one as it is written |
+| `flaky-test-nudge.py` | Warns when a test gets a sleep or a retry instead of a fix |
+| `gitleaks-guard.py` | Scans commits and pushes for secrets; blocks destructive git without your approval |
+| `icloud-deadlock-hint.py` | Explains the macOS error for a file that iCloud moved away, and how to get it back |
+| `loop-detector.py` | Nudges after repeated failures of the same command or endless edits of one file |
+| `memory-index-guard.py` | Keeps the memory index small enough to be read whole |
+| `npm-install-guard.py` | Holds new npm packages and versions younger than 7 days for you |
+| `precompact-handoff.sh` | Saves branch, worktree and plan pointers before a compaction |
+| `prettier-format.sh` | Formats TS, JS, CSS and JSON on save, only files that were formatted before |
+| `qa-verdict-guard.py` | Stops a QA report with concerns from passing as clean |
+| `reset-stop-counter.sh` | Resets the counter of `continue-if-incomplete.py` |
+| `ruff-format.sh` | Formats and fixes Python on save |
+| `session-start.sh` | Loads META_RULE.md and QUIRKS.md into every session |
+| `shell-mechanics-guard.py` | Catches shell lines that always fail in zsh on macOS, and kill commands that hit too much |
+| `sql-guard.py` | One SQL statement per call, with table and column names checked against your schema file |
+| `supabase-signout-guard.py` | Blocks a script sign out that would end every session of the account |
+<!-- hooks:end -->
+
+Most Python hooks have a test next to them: `python3 ~/.claude/hooks/<name>.test.py`.
+
+### Rules
+
+These load into every session:
+
+<!-- rules:start -->
+| Rule | What it governs |
+| --- | --- |
+| `agent-contracts` | How a subagent reports back: one marker line, one status, evidence |
+| `database-safety` | Migrations that never break the running app |
+| `gates` | When work may go on, and the 5 steps before anyone says "done" |
+| `git-safety` | Staging by name, checks before git operations, approval for destructive ones |
+| `testing-safety` | Test a live app with the admin account only, never with fake users |
+<!-- rules:end -->
+
+These are read only when the situation comes up, so they cost nothing until then:
+
+<!-- rules-ref:start -->
+| Reference | What it covers |
+| --- | --- |
+| `anti-patterns` | Known ways to fail, and the list of placeholders that never ship |
+| `api-retry` | Retries, fallback models, and the check before a large wave of agents |
+| `checkpoints` | How to ask a person for a check, a decision or an action |
+| `engineering-principles` | The rubric that plans are graded against |
+| `frontend-workflow` | Design, build, verify for real UI work |
+| `persuasion-principles` | How to write rules that current models follow |
+| `plan-verification` | The two gates after every plan |
+| `problem-solving` | What to try when stuck, the 3+ Fixes Rule, the 2-Strike Probe Rule |
+| `questioning` | How to find the real problem behind a request |
+| `verification-patterns` | A file that exists is not a feature that works: stub and wiring checks |
+| `when-to-parallelize` | When parallel agents help and when they collide |
+<!-- rules-ref:end -->
+
+Blocks to paste into a brief for another agent:
+
+<!-- brief-sections:start -->
+| Block | What it adds to a brief |
+| --- | --- |
+| `independent-verifier` | A fresh agent checks the result and picks its own proof |
+| `layout-check` | Measure a layout before the first review |
+| `review-rounds` | Review rounds that end: origin tags, bug classes, risk tiers |
+<!-- brief-sections:end -->
+
+### Workflows
+
+Scripts for Claude Code's Workflow tool. The commands fall back to plain agents when workflows are off.
+
+<!-- workflows:start -->
+| Workflow | What it does |
+| --- | --- |
+| `plan-verify` | Challenges and grades a plan, then allows one revision (used by `/plan`) |
+| `qa-audit` | Six bug finders in parallel, then two skeptics per finding (used by `/qa-loop`) |
+<!-- workflows:end -->
+
+### Scripts
+
+<!-- scripts:start -->
+| Script | What it does |
+| --- | --- |
+| `dash-check.sh` | Counts em and en dashes in files |
+| `repo-drift-check.sh` | Lists the repos in a folder that miss the Claude scaffold |
+| `run-timeout.py` | `timeout` for macOS |
+| `statusline.sh` | The status line: model, context and usage limits |
+| `token-audit.py` | Counts tokens and their list price across your transcripts |
+| `worktree-port.py` | One dev server port per git worktree |
+<!-- scripts:end -->
+
+### MCP servers
+
+| Server | What it does | Sign in |
+| --- | --- | --- |
+| `context7` | Current docs for any library | none |
+| `playwright` | Drives a real browser. `live-test` needs it | none |
+| `supabase` | Reads your Supabase projects | run `/mcp` in Claude Code |
+
+Supabase starts in read only mode. To let Claude write (migrations, deploys), remove `?read_only=true` from its URL in `~/.claude.json`.
+
+For GitHub I use the `gh` command line tool instead of an MCP server.
+
+### Extras
+
+- `META_RULE.md` is loaded at every session start. It tells Claude which pieces exist.
+- `QUIRKS.md` is a short list of environment traps, loaded with it.
+- `memory/` holds design principles from the Apple Human Interface Guidelines, for UI work.
+- `xbar/` has a small macOS menu bar menu that copies my most used prompts. Install it with `./install.sh --xbar` ([xbar](https://xbarapp.com/) must be installed).
 
 ---
 
-## License
+## Make it yours
 
-MIT
+- Say "no, do it like this" to Claude. The Self-Learning Protocol in `CLAUDE.md` turns the correction into a hook or a rule.
+- Open a project and say "set up this repo for Claude". `repo-init` writes its `CLAUDE.md` and a `VERIFY.md` that says what proves a deploy is live.
+- Turn a hook off by removing its entry in your Claude settings file. The next install adds it back.
+
+## What changed lately
+
+- **December 2026.** A leaner repo. I took out the pieces that only worked on my machine: my own channels, my client tools, my video pipeline, and the Telegram and Linear integrations, which I no longer use. New: review rounds that end, risk tiers, the layout check, `/deepen`, one port per worktree, and an installer that keeps your files and can undo itself.
+
+## Credits
+
+Parts of the rules are adapted from [obra/superpowers](https://github.com/obra/superpowers) and [gsd-build/get-shit-done](https://github.com/gsd-build/get-shit-done). See [NOTICE.md](NOTICE.md).

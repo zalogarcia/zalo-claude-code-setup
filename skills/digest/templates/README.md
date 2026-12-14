@@ -1,7 +1,7 @@
 # Diagram specs (rung 2)
 
 `node ~/.claude/skills/digest/scripts/diagram.mjs <spec.json> <out.png>` renders one of four
-templates at 1080 px wide (phone first). A real example of each lives in `examples/`; copy the
+templates at 1080 px wide (phone first). A worked example of each lives in `examples/`; copy the
 closest one and change the content. Text fields accept `backticks` for ids and file names.
 
 Common fields: `template` (required), `title` (required), `subtitle`, `footer` (sources),
@@ -40,7 +40,7 @@ Without `edges`, every node links to every node in the next row. That suits 1 to
 ## map: a system, which parts live where and what talks to what
 ```json
 { "template": "map", "title": "...",
-  "zones": [ { "id": "ob", "label": "Operator Base", "sub": "...", "tone": "blue", "nodes": [ {node} ] } ],
+  "zones": [ { "id": "app", "label": "Booking App", "sub": "...", "tone": "blue", "nodes": [ {node} ] } ],
   "edges": [ { "from": "cron", "to": "wf", "label": "3 events" } ] }
 ```
 Keep zone titles short: an arrow cannot pass through a title, so a long title above the

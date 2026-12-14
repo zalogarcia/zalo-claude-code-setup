@@ -1,6 +1,6 @@
 ---
 name: seedance-video-prompt-builder
-description: Generate a detailed, shot-by-shot, copy-and-paste-ready video prompt for Seedance 2.0 from a creative brief. Use whenever the user wants a Seedance prompt or a shot list, or describes a scene, ad concept, brand film, product video or other visual sequence they want turned into a generation-ready video prompt, even if they don't say "video prompt". Not for generating the clip itself (the seedance skill) or for branded motion-graphics slides (machine-editorial-broll).
+description: Generate a detailed, shot-by-shot, copy-and-paste-ready video prompt for Seedance 2.0 from a creative brief. Use whenever the user wants a Seedance prompt or a shot list, or describes a scene, ad concept, brand film, product video or other visual sequence they want turned into a generation-ready video prompt, even if they don't say "video prompt". Not for generating the clip itself (the seedance skill).
 ---
 
 # Seedance Video Prompt Builder

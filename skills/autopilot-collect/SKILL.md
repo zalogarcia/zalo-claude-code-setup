@@ -28,9 +28,9 @@ Tab-separated table with header. Example:
 
 ```
 PATH	BRANCH	TERMINAL_STATE	COMMITS_AHEAD_OF_dev	FILES_TOUCHED	TASK_SUMMARY
-/Users/zalo/.../myapp-autopilot-20260518-153313-6334	autopilot/20260518-153313-6334	complete	7	22	Build conversations tab in admin panel
-/Users/zalo/.../myapp-autopilot-20260518-164212-7891	autopilot/20260518-164212-7891	complete_with_issues	4	11	Add retry to webhook handler
-/Users/zalo/.../myapp-autopilot-20260518-171530-8234	autopilot/20260518-171530-8234	running	2	5	Migrate to Postgres 16
+/Users/you/.../myapp-autopilot-20260518-153313-6334	autopilot/20260518-153313-6334	complete	7	22	Build conversations tab in admin panel
+/Users/you/.../myapp-autopilot-20260518-164212-7891	autopilot/20260518-164212-7891	complete_with_issues	4	11	Add retry to webhook handler
+/Users/you/.../myapp-autopilot-20260518-171530-8234	autopilot/20260518-171530-8234	running	2	5	Migrate to Postgres 16
 ```
 
 ### Terminal-state legend

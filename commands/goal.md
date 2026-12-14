@@ -10,10 +10,10 @@ In-session, goal-driven convergence loop. Take the user's goal, pin it to disk a
 
 @~/.claude/rules/agent-contracts.md
 @~/.claude/rules/gates.md
-@~/.claude/rules/verification-patterns.md
+@~/.claude/rules-ref/verification-patterns.md
 @~/.claude/rules/testing-safety.md
-@~/.claude/rules/problem-solving.md
-@~/.claude/rules/checkpoints.md
+@~/.claude/rules-ref/problem-solving.md
+@~/.claude/rules-ref/checkpoints.md
 
 ## Constants
 
@@ -31,7 +31,7 @@ In-session, goal-driven convergence loop. Take the user's goal, pin it to disk a
    - **Outcome-focused** — what must be observably true, not how to build it
    - **Paired with its verification method** — the command, query, or live-test observation that will prove it
    - If the goal says "fix the bugs we found", enumerate each known bug as its own criterion. If it says "live test until perfect", add an explicit criterion: "live-test pass over the affected flow(s) with zero new issues."
-2. **Clarify only if genuinely ambiguous.** ONE `AskUserQuestion` round maximum (2-4 concrete interpretations, per `~/.claude/rules/questioning.md`). If the goal contains autonomy phrasing ("do it all yourself", "fix without me", "until perfect"), do NOT ask — derive best-effort criteria and proceed; the user opted out of back-and-forth.
+2. **Clarify only if genuinely ambiguous.** ONE `AskUserQuestion` round maximum (2-4 concrete interpretations, per `~/.claude/rules-ref/questioning.md`). If the goal contains autonomy phrasing ("do it all yourself", "fix without me", "until perfect"), do NOT ask — derive best-effort criteria and proceed; the user opted out of back-and-forth.
 3. **Capture run context:** active branch (`git branch --show-current`), test identity pointer (`.claude/test-identities.md` if present — check with a Glob/ls, don't assume).
 4. **Write `.claude/GOAL.md`** (Write the whole file; this and every later update — never string-Edit a status file):
 
@@ -89,8 +89,8 @@ Rules for this step:
 
 - **UI or live behavior in the criteria** → dispatch the `live-test` agent for a targeted flow check, or invoke the `live-test-campaign` skill when the goal demands breadth ("everything", "until perfect", pre-launch). Live testing uses ONLY the designated admin/test identity from `.claude/test-identities.md` (per `~/.claude/rules/testing-safety.md`) — never fabricated users. If no admin identity is configured, mark live criteria BLOCKED and escalate; do not invent one.
 - **Code changed this cycle** → run typecheck/build (`typecheck-and-build` skill) before grading criteria.
-- **Cycle touched 3+ files** → run `/qa-loop` before grading criteria (satisfies `~/.claude/rules/anti-patterns.md` rule 23; /goal's criterion-grading alone is not a bug audit).
-- Existence ≠ implementation — apply `~/.claude/rules/verification-patterns.md` stub-detect + wiring checks to anything an agent claims done.
+- **Cycle touched 3+ files** → run `/qa-loop` before grading criteria (satisfies `~/.claude/rules-ref/anti-patterns.md` rule 23; /goal's criterion-grading alone is not a bug audit).
+- Existence ≠ implementation — apply `~/.claude/rules-ref/verification-patterns.md` stub-detect + wiring checks to anything an agent claims done.
 
 ### Step 4: Update `.claude/GOAL.md`
 
@@ -103,12 +103,12 @@ After every cycle, rewrite GOAL.md (whole-file Write):
 
 - **All criteria PASS** → exit loop, report (below).
 - **Any criterion FAIL and cycles < MAX_CYCLES** → next cycle, targeting the failures.
-- **Same criterion failed `MAX_FIXES_PER_CRITERION` fixes** → STOP fixing. Apply the 3+ Fixes Rule (`~/.claude/rules/problem-solving.md`): question the architecture, not the fix — dispatch `brainstorm` to challenge where the bug is assumed to live, then either resume with the new theory or escalate.
-- **`MAX_CYCLES` reached, or genuinely blocked** (missing access, external vendor, no admin identity) → emit a `checkpoint:decision` / `checkpoint:human-action` per `~/.claude/rules/checkpoints.md` with: passing vs failing criteria, evidence so far, and concrete options. Stop and wait.
+- **Same criterion failed `MAX_FIXES_PER_CRITERION` fixes** → STOP fixing. Apply the 3+ Fixes Rule (`~/.claude/rules-ref/problem-solving.md`): question the architecture, not the fix — dispatch `brainstorm` to challenge where the bug is assumed to live, then either resume with the new theory or escalate.
+- **`MAX_CYCLES` reached, or genuinely blocked** (missing access, external vendor, no admin identity) → emit a `checkpoint:decision` / `checkpoint:human-action` per `~/.claude/rules-ref/checkpoints.md` with: passing vs failing criteria, evidence so far, and concrete options. Stop and wait.
 
 ## Compaction Survival
 
-- `.claude/GOAL.md` is the single source of truth for progress. **After ANY compaction: re-read `.claude/GOAL.md` first, then `.claude/HANDOFF.md`** (written by the PreCompact hook) before touching anything.
+- `.claude/GOAL.md` is the single source of truth for progress. **After ANY compaction: re-read `.claude/GOAL.md` first, then `.claude/HANDOFF.md` or `.claude/HANDOFF.auto.md`** (written by the PreCompact hook) before touching anything.
 - Never compact mid-cycle — finish Step 3 + Step 4 (status written to disk), then compact.
 
 ## Hard Rules (non-negotiable)

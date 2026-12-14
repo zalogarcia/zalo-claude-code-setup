@@ -6,7 +6,7 @@
 //   node render.mjs <in.html|in.svg> <out.png> [--width 1080] [--scale 1]
 //                   [--height N]         fixed viewport height (a phone screen); default: full page
 //                   [--mobile]           emulate a touch phone (use with --width 390 --scale 3)
-//                   [--scripts-off]      load the page with JavaScript disabled (Telegram's iPhone viewer)
+//                   [--scripts-off]      load the page with JavaScript disabled (as some iPhone chat viewers do)
 //                   [--fail-on-js-error] exit 1 when the page throws or logs a console error
 //                   [--timeout-ms N]     give up after N ms (default 75000); Chrome and its profile are always removed
 //
@@ -40,7 +40,7 @@ export function findChrome() {
 }
 
 // Every Chrome this module starts is tracked, so a timeout, a crash or process.exit still kills
-// its whole process tree and removes its temp profile (QA 2026-10-02: 61 leaked profiles).
+// its whole process tree and removes its temp profile.
 const LIVE = new Set();
 function killTree(proc) {
   try { process.kill(-proc.pid, "SIGKILL"); } catch { try { proc.kill("SIGKILL"); } catch {} }
@@ -52,7 +52,7 @@ function groupAlive(pid) {
   try { process.kill(-pid, 0); return true; } catch (e) { return e.code === "EPERM"; }
 }
 // A dying Chrome can still land a file in its profile, and rmSync's retries do not re-scan,
-// so remove in a few fresh passes (QA round 2: 1 leak in 17 signals during startup).
+// so remove in a few fresh passes.
 function removeProfile(profile) {
   for (let i = 0; i < 4 && existsSync(profile); i++) {
     try { rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); } catch {}
@@ -194,11 +194,13 @@ async function doRender(entry, input, out, opts) {
   const viewH = opts.height || 900;
   await client.send("Emulation.setDeviceMetricsOverride", { width, height: viewH, deviceScaleFactor: scale, mobile: !!opts.mobile }, s);
   if (opts.mobile) await client.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 }, s);
-  // Telegram's in-app viewer on iPhone runs CSS and blocks scripts (measured 2026-10-05).
+  // Some in-app viewers on iPhone run CSS and block scripts.
   // DevTools evaluation (opts.collect) still runs, so a caller can inspect and tap the page.
   if (opts.scriptsOff) await client.send("Emulation.setScriptExecutionDisabled", { value: true }, s);
   const loaded = new Promise((res) => client.on((m) => { if (m.sessionId === s && m.method === "Page.loadEventFired") res(); }));
-  await client.send("Page.navigate", { url: pathToFileURL(resolve(input)).href }, s);
+  // a dev server page (http or https) for page-check --layout-only; everything else is a file
+  const nav = await client.send("Page.navigate", { url: /^https?:\/\//i.test(input) ? input : pathToFileURL(resolve(input)).href }, s);
+  const navError = nav && nav.errorText ? nav.errorText : null; // a refused connection, a bad host
   await Promise.race([loaded, client.closed, new Promise((r) => setTimeout(r, 15000))]);
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   if (opts.scriptsOff) {
@@ -235,9 +237,15 @@ async function doRender(entry, input, out, opts) {
     collected = c.result.value;
     if (opts.trackRequests) await new Promise((r) => setTimeout(r, 300)); // let requests the taps caused show up
   }
+  // the main document's HTTP status (0 for a file): page-check --layout-only refuses an error page
+  let status = 0;
+  try {
+    const st = await client.send("Runtime.evaluate", { expression: "(performance.getEntriesByType('navigation')[0] || {}).responseStatus || 0", returnByValue: true }, s);
+    status = st.result.value || 0;
+  } catch { /* an old Chrome: no status */ }
   const shot = await client.send("Page.captureScreenshot", { format: "png", fromSurface: true }, s);
   writeFileSync(out, Buffer.from(shot.data, "base64"));
-  return { out, width: width * scale, height: height * scale, clipped, jsErrors, collected, requests };
+  return { out, width: width * scale, height: height * scale, clipped, jsErrors, collected, requests, navError, status };
 }
 
 function parseArgs(argv) {

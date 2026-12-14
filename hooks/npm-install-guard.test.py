@@ -133,8 +133,8 @@ check("empty command", run("", locked), 0)
 check("unbalanced quotes", run('npm install "unclosed', locked, age=OLD), 2)
 
 # --- regression: MENTIONING an install is not PERFORMING one -----------------
-# All four of these hit the guard for real on 2026-08-05. The first one blocked
-# an innocent CI audit: the raw-text splitter cut inside the quoted grep
+# False positives seen in real use. The first one:
+    # the raw-text splitter cut inside the quoted grep
 # pattern and read the fragment `npm i " $wf` as installing a package named `"`.
 # A guard that cries wolf trains agents to route around it, so these are as
 # load-bearing as the blocks below.
@@ -171,6 +171,61 @@ check(
     run("set -e\ncd /tmp\nnpm install left-pad\necho done", locked, age=OLD),
     2,
 )
+
+# --- regression: cd, option values, assignment forms (public review, 2026-12-14) ---
+sub = os.path.join(fresh, "web")
+os.makedirs(sub, exist_ok=True)
+with open(os.path.join(sub, "package.json"), "w") as fh:
+    json.dump({"dependencies": {"zod": "^3.0.0"}}, fh)
+open(os.path.join(sub, "package-lock.json"), "w").write("{}")
+check("cd into a locked subproject, bare install", run("cd web && npm install", fresh), 2)
+check("cd into a locked subproject, npm ci", run("cd web && npm ci", fresh), 0)
+check("--prefix value is not the verb", run("npm --prefix web install left-pad", fresh, age=OLD), 2)
+check("--prefix bare install in locked dir", run("npm --prefix web install", fresh), 2)
+check("pnpm -C value is not the verb", run("pnpm -C web add left-pad", fresh, age=OLD), 2)
+check("config set key=value lowers floor", run("npm config set min-release-age=1", locked), 2)
+check("config set key=value raises floor", run("npm config set min-release-age=14", locked), 0)
+check("config set ignore-scripts false", run("npm config set ignore-scripts false", locked), 2)
+check("npm ci --ignore-scripts=false", run("npm ci --ignore-scripts=false", locked), 2)
+check("--ignore-scripts false (space)", run("npm install zod --ignore-scripts false", locked, age=OLD), 2)
+check("--ignore-scripts then package", run("npm install --ignore-scripts zod", locked, age=OLD), 0)
+check("--location=global", run("npm install --location=global foo", locked, age=OLD), 2)
+
+# --- regression: round 2 of the public review (2026-12-14) ---
+check("cd -P into the same locked dir", run("cd -P . && npm install", locked), 2)
+check("cd .. then cd - back into the locked dir", run("cd .. && cd - && npm install", locked), 2)
+check("pushd web, popd, bare install in unlocked root", run("pushd web && npm ci && popd && npm install", fresh), 0)
+check("pushd web, bare install there is blocked", run("pushd web && npm install", fresh), 2)
+check("--no-ignore-scripts", run("npm install --no-ignore-scripts zod", locked, age=OLD), 2)
+check("npm set alias lowers floor", run("npm set min-release-age 1", locked), 2)
+check("npm config delete min-release-age", run("npm config delete min-release-age", locked), 2)
+check("npm config delete something else", run("npm config delete color", locked), 0)
+check("npm_config_ignore_scripts=false prefix", run("npm_config_ignore_scripts=false npm ci", locked), 2)
+check("npm_config_min_release_age=0 prefix", run("npm_config_min_release_age=0 npm install zod", locked, age=OLD), 2)
+check("unrelated env prefix still fine", run("CI=1 npm ci", locked), 0)
+
+# --- regression: round 3 of the public review (2026-12-14) ---
+check("bash -c install runs before a later cd", run('bash -c "npm install" && cd web', locked), 2)
+check("a safe env value does not mask a weak flag", run("npm_config_min_release_age=30 npm install zod --min-release-age=0", locked, age=OLD), 2)
+check("--ignore-scripts= (empty)", run("npm ci --ignore-scripts=", locked), 2)
+check("config set ignore-scripts= (empty)", run("npm config set ignore-scripts=", locked), 2)
+_real_age = guard.age_days
+import subprocess as _sp
+_meta = {"dist-tags": {"latest": "1.0.0", "beta": "2.0.0-beta.1"},
+         "time": {"1.0.0": "2020-01-01T00:00:00Z", "2.0.0-beta.1": "2999-01-01T00:00:00Z"}}
+class _P:
+    returncode, stdout = 0, json.dumps(_meta).encode()
+_old_run = _sp.run
+_sp.run = lambda *a, **k: _P()
+try:
+    check("a dist-tag resolves to its own version", _real_age("zod", "beta")[1] == "2.0.0-beta.1", True)
+    check("a range is not verified (fails closed)", _real_age("zod", "^1")[0] is None, True)
+    check("no version means latest", _real_age("zod", None)[1] == "1.0.0", True)
+finally:
+    _sp.run = _old_run
+
+check("a cd inside bash -c does not move the outer shell", run('bash -c "cd web" && npm install', locked), 2)
+check("an install inside bash -c after its own cd", run('bash -c "cd web && npm install"', fresh), 2)
 
 # --- report -----------------------------------------------------------------
 total = PASS + FAIL

@@ -65,16 +65,15 @@ After autopilot reports COMPLETE / CODE-COMPLETE — NOT LIVE-VERIFIED / COMPLET
 
 @~/.claude/rules/agent-contracts.md
 @~/.claude/rules/gates.md
-@~/.claude/rules/verification-patterns.md
-@~/.claude/rules/anti-patterns.md
-@~/.claude/rules/when-to-parallelize.md
-@~/.claude/rules/problem-solving.md
+@~/.claude/rules-ref/verification-patterns.md
+@~/.claude/rules-ref/anti-patterns.md
+@~/.claude/rules-ref/when-to-parallelize.md
+@~/.claude/rules-ref/problem-solving.md
 @~/.claude/rules/database-safety.md
 @~/.claude/rules/testing-safety.md
 @~/.claude/rules/git-safety.md
 @~/.claude/rules-ref/api-retry.md
-@~/.claude/rules/checkpoints.md
-@~/.claude/rules/context-budget.md
+@~/.claude/rules-ref/checkpoints.md
 
 ## Constants
 
@@ -115,7 +114,7 @@ a one-off look, because the orchestrator's context has to last the whole run.
 
 ## Autonomy Doctrine
 
-> **`~/.claude/rules/checkpoints.md` is suspended for the entire /autopilot run.** The user is not watching, so a checkpoint stalls the run until they come back, and the checkpoint template language (`## Checkpoint` headings, `**Resume:**`, A/B/C menus, "awaiting your decision") is how a run most often slips back into asking. The doctrine bans the _tools_ (AskUserQuestion, checkpoint blocks) AND the _prose patterns_ those tools encode. If you would emit a checkpoint, instead: auto-resolve via the Tiered Decision Protocol or the External Blocker Protocol, log to `decisions.log`, and keep dispatching.
+> **`~/.claude/rules-ref/checkpoints.md` is suspended for the entire /autopilot run.** The user is not watching, so a checkpoint stalls the run until they come back, and the checkpoint template language (`## Checkpoint` headings, `**Resume:**`, A/B/C menus, "awaiting your decision") is how a run most often slips back into asking. The doctrine bans the _tools_ (AskUserQuestion, checkpoint blocks) AND the _prose patterns_ those tools encode. If you would emit a checkpoint, instead: auto-resolve via the Tiered Decision Protocol or the External Blocker Protocol, log to `decisions.log`, and keep dispatching.
 
 **Never:**
 
@@ -129,7 +128,7 @@ a one-off look, because the orchestrator's context has to last the whole run.
   - "awaiting your decision", "paused", "resets at", "when you ping me"
   - "or continue with", "or should we", "or do you prefer"
 - Push to any remote branch (write `PUSH_PENDING: <branch> <N commits>` to report.md instead)
-- Apply a migration to a live or shared database, or deploy anything. Pushing, deploying and migrations still need Zalo's go-ahead: write the migration files and the `.autopilot/activation.md` runbook, and `/go-live` runs them once he says go.
+- Apply a migration to a live or shared database, or deploy anything. Pushing, deploying and migrations still need the user's go-ahead: write the migration files and the `.autopilot/activation.md` runbook, and `/go-live` runs them once they say go.
 - Auto-claim uncommitted changes as the task
 - Read or write source code directly
 - Dispatch a sub-agent without an explicit `model:` param, or pin `model: "fable"` on fan-out/implementation/QA dispatches the split policy assigns to opus (the sole exception: `model: FALLBACK_MODEL` on a model-inaccessibility re-dispatch, per the API Dispatch Wrapper Protocol)
@@ -223,7 +222,7 @@ When the orchestrator OR any sub-agent encounters a "missing" secret, env var, A
 1. **Check `.autopilot/project_context.md`** — Phase 0 records discovered config (Supabase secret names, `.env*` keys, MCP creds).
 2. **Check `.env`, `.env.local`, `.env.development`, `.env.production`** in repo root — secrets are usually already configured.
 3. **Check Supabase secrets** (if Supabase project): `supabase secrets list 2>/dev/null` — lists names (not values) of edge function secrets. Existence of the name = configured.
-4. **Check shell env**: `printenv <NAME>` — for things like `OPENAI_API_KEY`, `STRIPE_SECRET_KEY`.
+4. **Check shell env**: `[ -n "${NAME:-}" ] && echo ready || echo missing` (never print the value) — for things like `OPENAI_API_KEY`, `STRIPE_SECRET_KEY`.
 5. **Check the codebase** for hardcoded references that imply the secret is already wired (e.g. `Deno.env.get("X")` appearing in deployed edge functions means `X` is expected to exist in Supabase secrets).
 
 **If still genuinely missing after all 5 checks:**
@@ -385,7 +384,7 @@ Every sub-agent prompt MUST be self-contained. Include:
 6. **Stage-only rule**: "Stage your changes with `git add <specific files>`. Do NOT commit; the orchestrator commits after verifying the batch."
 7. **Contract**: which completion marker to emit
 8. **File-handling boilerplate**: paste the "Mandatory Dispatch Boilerplate" block from `~/.claude/rules/agent-contracts.md` verbatim into every implementation-agent prompt (already embedded in the Phase 2 template below)
-9. **Go-ahead line**: every prompt for an agent that edits files (implementers, fix agents, hook and build fixers, completion agents) says "Never push, never apply a migration to a live or shared database, never deploy: pushing, deploying and migrations still need Zalo's go-ahead."
+9. **Go-ahead line**: every prompt for an agent that edits files (implementers, fix agents, hook and build fixers, completion agents) says "Never push, never apply a migration to a live or shared database, never deploy: pushing, deploying and migrations still need the user's go-ahead."
 
 ### Parallelization Criteria
 
@@ -587,7 +586,7 @@ This gate fires ONLY at the moment after a compaction restore. Mid-phase context
 
 After every compaction restore, check context usage:
 
-- If > 70% (POOR tier per context-budget.md) → force another compact
+- If > 70% → force another compact
 - If still > 70% after second compact → write state, run **Terminal Cleanup Block** with `<STATUS>=aborted` (sets `terminal_state="aborted"` + removes `.autopilot/lock`), then ABORT: "Context exhausted at Phase {N}. Resume with `/autopilot resume`."
 
 ### Resume Protocol
@@ -1064,7 +1063,7 @@ FOR each batch (ordered by dependency):
       git add {unit.files joined by space}
     - Never use git add -A or git add .
     - Never push to remote
-    - Never apply a migration to a live or shared database and never deploy (edge functions, ECS, Vercel): write the files only. Pushing, deploying and migrations still need Zalo's go-ahead.
+    - Never apply a migration to a live or shared database and never deploy (edge functions, ECS, Vercel): write the files only. Pushing, deploying and migrations still need the user's go-ahead.
 
     ## Return contract
     Keep your return body to 50 lines or fewer (excluding the H2 marker line).
@@ -1205,7 +1204,7 @@ LOOP:
     IF failures:
       Dispatch general-purpose agent (model: "opus"):
         "Test failures: {output}. Fix the CODE, not the tests.
-         Stage fixes. Do not commit. Never push, never apply a migration to a live or shared database, never deploy: pushing, deploying and migrations still need Zalo's go-ahead.
+         Stage fixes. Do not commit. Never push, never apply a migration to a live or shared database, never deploy: pushing, deploying and migrations still need the user's go-ahead.
          Return contract: ≤50 lines, structured (Status/Summary/Files staged/Verification/Concerns).
          No code blocks >10 lines. Overflow → .autopilot/agent_returns/test-fix-iter{iteration}.md.
          Emit ## IMPLEMENTATION COMPLETE."
@@ -1216,7 +1215,7 @@ LOOP:
 
   # ── Partition scope_files into K disjoint subsets ──
   # Goal: dispatch K qa-agents in parallel, each owning a disjoint slice of
-  # the diff. Read-only → safe per ~/.claude/rules/when-to-parallelize.md.
+  # the diff. Read-only → safe per ~/.claude/rules-ref/when-to-parallelize.md.
   # Audit step is the slowest single step in QA; fan-out gives ~K× speedup.
   IF len(scope_files) < QA_FANOUT_THRESHOLD OR len(state.json.work_units) <= 1:
     # Too small to benefit — single dispatch (preserves prior behavior).
@@ -1251,9 +1250,9 @@ LOOP:
 
   # ── Seam partition (iteration 1 only) ──
   # File-scoped partitions can only find bugs IN the diff — they are blind to
-  # the seams BETWEEN this change and the existing system (2026-07 GHL
-  # post-mortem: native messages persisted but never published to the realtime
-  # inbox; the persist file and the inbox file were each individually fine).
+  # the seams BETWEEN this change and the existing system (for example,
+  # a message is saved but never published to the live inbox, while the save file
+  # and the inbox file are each fine on their own).
   # On iteration 1, ALWAYS add one extra partition scoped by USER JOURNEY,
   # not by files:
   IF iteration == 1:
@@ -1268,7 +1267,7 @@ LOOP:
     #    emitted, publishes missing, consumers never registered, UI reading a
     #    field the new path never writes, config gates that dead-end the flow.
     #    Existence of each hop is NOT enough — verify the wiring between hops
-    #    (per ~/.claude/rules/verification-patterns.md)."
+    #    (per ~/.claude/rules-ref/verification-patterns.md)."
 
   # ── Dispatch all partitions in PARALLEL ──
   # Single message, one Agent call per partition, all model: "opus"
@@ -1416,7 +1415,7 @@ LOOP:
            This has been 'fixed' {count} times and keeps coming back.
            Trace the actual root cause — don't patch symptoms.
            Self-plan: read the file, trace data flow, find the real issue.
-           Stage fixes. Do not commit. Never push, never apply a migration to a live or shared database, never deploy: pushing, deploying and migrations still need Zalo's go-ahead.
+           Stage fixes. Do not commit. Never push, never apply a migration to a live or shared database, never deploy: pushing, deploying and migrations still need the user's go-ahead.
            Return contract: ≤50 lines, structured (Status/Summary/Files staged/Verification/Concerns).
            No code blocks >10 lines. Overflow → .autopilot/agent_returns/qa-fix-iter{iteration}-{file_slug}.md.
            Emit ## IMPLEMENTATION COMPLETE."
@@ -1424,7 +1423,7 @@ LOOP:
         Dispatch general-purpose (model: "opus"):
           "Fix these bugs in {file}: {bug_list}.
            Minimal changes only. Stage fixes. Do not commit.
-           Never push, never apply a migration to a live or shared database, never deploy: pushing, deploying and migrations still need Zalo's go-ahead.
+           Never push, never apply a migration to a live or shared database, never deploy: pushing, deploying and migrations still need the user's go-ahead.
            Return contract: ≤50 lines, structured (Status/Summary/Files staged/Verification/Concerns).
            No code blocks >10 lines. Overflow → .autopilot/agent_returns/qa-fix-iter{iteration}-{file_slug}.md.
            Emit ## IMPLEMENTATION COMPLETE."
@@ -1594,8 +1593,8 @@ keep the `verify_manifest_missing` note in Remaining Issues.
            best satisfies the rubric item.
 
            Implement only what this item needs, and stage your changes with
-           `git add <specific files>`. Do NOT commit. Never push, never apply a migration to a live or shared database, never deploy: pushing, deploying and migrations still need Zalo's go-ahead.
-           Write migration files only; `/go-live` applies them once he says go.
+           `git add <specific files>`. Do NOT commit. Never push, never apply a migration to a live or shared database, never deploy: pushing, deploying and migrations still need the user's go-ahead.
+           Write migration files only; `/go-live` applies them once they say go.
 
            Read ~/.claude/rules/database-safety.md, testing-safety.md, git-safety.md.
 
@@ -1882,7 +1881,7 @@ Pre-flight ABORTs that occur BEFORE lock acquisition (none currently — the Wor
 
 The orchestrator's last act is to write the report and the terminal summary, then return control. The user's next move is theirs to choose without prompting.
 
-**Telegram notification** (if available, else write to `.autopilot/notification.txt`):
+**Notification** (write it to `.autopilot/notification.txt`, and send it through your own channel if you have one):
 
 ```
 Autopilot finished: {STATUS}

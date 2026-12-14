@@ -1,7 +1,7 @@
 #!/bin/bash
 # dash-check.sh <file>...  : count em and en dashes per file, exit 1 if any found.
 # Exists because `LC_ALL=C grep $'\xe2\x80\x93\|\xe2\x80\x94'` returns 0 on files that
-# contain em dashes on this Mac (the \| alternation with byte escapes, measured 2026-09-19).
+# contain em dashes with BSD grep (the \| alternation with byte escapes).
 # Runs its own positive control first so a zero is a measurement, not a broken tool.
 set -u
 ctrl=$(printf 'a\xe2\x80\x94b \xe2\x80\x93 c' | python3 -c 'import sys;s=sys.stdin.read();print(s.count("–")+s.count("—"))')

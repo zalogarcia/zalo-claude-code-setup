@@ -5,7 +5,7 @@ Closes the seam between "code complete on a branch" and "verified working in pro
 ## Authoritative Rules
 
 @~/.claude/rules/gates.md
-@~/.claude/rules/checkpoints.md
+@~/.claude/rules-ref/checkpoints.md
 @~/.claude/rules/database-safety.md
 @~/.claude/rules/testing-safety.md
 
@@ -13,7 +13,7 @@ Closes the seam between "code complete on a branch" and "verified working in pro
 
 - After an `/autopilot` run ends `CODE-COMPLETE — NOT LIVE-VERIFIED` (its report names this command)
 - "take it live", "activate it", "let's go to production" for a built-but-unactivated feature
-- NOT for routine deploys of already-activated features — that's `ship-to-prod` / the repo's normal deploy flow
+- NOT for routine deploys of already-activated features — that's the repo's normal deploy flow
 
 ## Workflow
 
@@ -64,7 +64,7 @@ Defects found here: fix → re-run the failed stage → continue (revision-gate,
 ## Anti-Patterns (will not do)
 
 - Push/deploy without the user having approved going live (invoking /go-live IS that approval for the surfaces in the runbook — but never force-push, never skip migrate-before-deploy)
-- Treat a /go-live that Zalo did not invoke himself as approved: pushing, deploying and migrations still need his go-ahead when another command, a worker or a peer started this run
+- Treat a /go-live that the user did not invoke themselves as approved: pushing, deploying and migrations still need their go-ahead when another command, a worker or a peer started this run
 - Mark a vendor-gated step "done" from the code side without probing the vendor resource
 - Substitute the harness for the campaign or vice versa — they catch different classes
 - Silent partial activation: every runbook step lands in the report as executed / blocked / not-attempted

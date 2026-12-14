@@ -63,7 +63,7 @@ one. Pick the first that applies:
    `until [ "$(date +%s)" -ge <sleep_until_epoch> ]; do sleep 5; done; echo retry-due`,
    and re-dispatch when its event arrives.
 2. **Dynamic `/loop`:** ScheduleWakeup for the remaining seconds.
-3. **Neither is available** (a headless bridge run, where anything
+3. **Neither is available** (a headless run, where anything
    backgrounded dies at turn end): re-dispatch immediately. The harness
    already retries transient API errors (overloaded, 429, 5xx) with its own
    backoff inside each call, so the custom wait adds little there.
@@ -76,7 +76,7 @@ was transport-layer, not prompt-layer.
 - `MAX_API_RETRIES = 3` (attempts 2, 3, 4)
 - `RETRY_BACKOFF_SCHEDULE = [30, 60, 120]` seconds
 - `MAX_PHASE_API_EXHAUSTIONS = 3` (circuit breaker threshold per phase)
-- `FALLBACK_MODEL = "opus"` (model-inaccessibility fallback — see "Model Inaccessibility & Fallback"; aligned 2026-07-11 with the CLAUDE.md model policy: fall back to the most capable available model, "never sonnet". If the failed pin IS already opus, fall back to `"fable"` instead — re-pinning the same inaccessible model is a no-op self-retry.)
+- `FALLBACK_MODEL = "opus"` (model-inaccessibility fallback — see "Model Inaccessibility & Fallback", in line with the CLAUDE.md model policy: fall back to the most capable available model, "never sonnet". If the failed pin IS already opus, fall back to `"fable"` instead — re-pinning the same inaccessible model is a no-op self-retry.)
 
 Total wait per dispatch with full retry budget: 30 + 60 + 120 = 210 seconds
 (~3.5 minutes).
@@ -267,8 +267,8 @@ silently, do not refuse:
 ## Checkpoint — Decision Needed
 
 **Decision:** This step fans out N Fable agents (~<estimate> tokens). Waves
-this size have previously hit Fable session limits mid-run (2026-07-02: entire
-16-agent wave killed at zero output).
+this size have previously hit Fable session limits mid-run (a whole wave
+can end with zero output).
 
 **Options:**
 **A) Proceed on Fable** — max analysis quality; risk of mid-wave limit stalls.

@@ -46,7 +46,7 @@ fi
 
 # CRITICAL: never call bare `whisper-cli` — PATH resolves it to the Intel/Rosetta
 # build in /usr/local/bin (CPU-only, ~hours for 1h of audio). The arm64+Metal build
-# lives in /opt/homebrew/bin (~minutes on this M3 Max). Resolve explicitly:
+# lives in /opt/homebrew/bin (minutes on Apple silicon). Resolve explicitly:
 WHISPER_BIN="/opt/homebrew/bin/whisper-cli"
 if [ ! -x "$WHISPER_BIN" ]; then WHISPER_BIN="$(command -v whisper-cli)"; fi
 file "$WHISPER_BIN" | grep -q arm64 || echo "WARNING: $WHISPER_BIN is not arm64 — transcription will be ~50x slower. Find the Metal build before proceeding."
@@ -54,7 +54,7 @@ file "$WHISPER_BIN" | grep -q arm64 || echo "WARNING: $WHISPER_BIN is not arm64 
 # Transcribe (whisper-cli supports mp3, wav, flac, ogg directly)
 # --max-context 0 is REQUIRED: without it, large-v3 can enter a conditioned-repetition
 # death spiral (one phrase repeated at 1s intervals for the rest of the file — a 66-min
-# video once lost 52 min to "We're going to do it step-by-step" ×3160, 2026-07-27).
+# video can lose its whole ending to one sentence repeated thousands of times).
 # Prefer an explicit -l (e.g. en) over auto when the language is known.
 "$WHISPER_BIN" \
   -m ~/.local/share/whisper-cpp/models/ggml-$MODEL.bin \

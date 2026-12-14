@@ -1,89 +1,43 @@
 #!/usr/bin/env python3
-"""PreToolUse guard for mcp__supabase__execute_sql (+ a PostToolUse note on
-mcp__supabase__apply_migration).
+"""PreToolUse guard for mcp__supabase__execute_sql, plus a PostToolUse note on
+mcp__supabase__apply_migration.
 
-v1 (2026-07-11) mechanized two prose rules a 60-session audit showed were
-routinely skipped under momentum:
-  1. Multi-statement SQL is always blocked — execute_sql returns only the
-     LAST statement's result, so earlier output is silently lost.
-  2. Schema-first: the first data query of a session is held once, pointing
-     at the schema snapshot, to kill column-name guessing.
+Rules
+-----
+  1. Multi-statement SQL is always blocked: execute_sql returns only the LAST
+     statement's result, so earlier output is silently lost.
+  2. Schema first: the first data query of a session is held once and pointed at
+     the schema snapshot, to stop column-name guessing. A catalog query
+     (information_schema, pg_catalog) also satisfies the hold.
+  3. Every query's tables are checked against the repo's docs/SCHEMA-PROD.md.
+  4. Columns are checked too, in a conservative form: a qualified alias.column
+     whose alias is bound to exactly one snapshot table, or a bare name in a
+     query of the closed shape `select a, b from t [where a = 'x'] [limit n]`.
+  5. A relation in a non-public schema that is neither a standard Supabase schema
+     nor named in the snapshot (cron.job, for example) is held once per schema
+     per session: it exists only if an extension or a migration made it.
+  6. A snapshot older than 7 days holds the first query once.
 
-v2 (2026-07-19 weekly audit, P3): the one-time hold worked 4/4 on first
-queries, but guessing resumed on LATER queries. Added:
-  3. Per-query table validation against docs/SCHEMA-PROD.md.
-  4. Snapshot staleness: >7 days old holds the first query once.
+How the snapshot is found
+-------------------------
+By PROJECT REF, not by the working directory. Each snapshot (made by the
+/schema-snapshot skill) declares its project in the header ("Supabase prod
+project `X`", where X may be a $VAR resolved from settings.local.json), and it is
+used only when its ref equals the call's project_id. The hook looks in
+`<dev root>/*/docs/SCHEMA-PROD.md`; the dev root is ~/dev, or set
+SQL_GUARD_DEV_ROOT. When several copies declare one ref, the newest header wins.
+`-- schema-repo: <repo or path>` in the query overrides. With no snapshot for a
+project, rules 3 to 5 are off for it.
 
-v3 (2026-09-19, making sql-guard.test.py green). The suite is the spec; every
-change below is a test it asserts:
-  5. Snapshot resolution is by PROJECT REF, not by walking up from cwd. Each
-     snapshot declares its project in the header ("Supabase prod project `X`",
-     where X may be a $VAR resolved from settings.local.json); a snapshot is
-     used only when its ref equals the call's project_id. THE 2026-08-28 BUG
-     this fixes: cwd-relative resolution validated project B's query against
-     project A's snapshot. An unmatched ref now disables validation entirely
-     rather than validating against the wrong file. `-- schema-repo: <dir>`
-     in the query overrides. Several snapshots claiming one ref (repo +
-     worktrees, the normal state of ~/dev) pick one and say so in the hold.
-  6. Column validation, in its most conservative possible form: a name is an
-     offender only when it appears NOWHERE in the resolved snapshot document,
-     and only when attribution is unambiguous — a qualified alias.column whose
-     alias resolves to a snapshot table, or a bare name in a query matching
-     SIMPLE_SELECT, a closed grammar covering exactly
-     `select a, b from t [where a = 'x'] [limit n]`. The grammar replaced a
-     token blacklist after two QA passes found four false-positive classes in
-     the blacklist in one hour; a whitelist of shapes cannot drift that way.
-     (Superseded in part by v4 item 9.)
-  7. apply_migration on PostToolUse prints a "snapshot now stale" note and
-     re-arms the once-per-session hold, citing the migration.
-  8. Malformed payloads ALWAYS exit 0. A top-level JSON list, a non-string
-     `query` and a non-string `cwd` all crashed v2 with AttributeError/TypeError,
-     i.e. exit 1 — a hook that exits 1 is a hook that broke. Every field read
-     off the payload is now type-checked before use. Never block on input that
-     could not be parsed.
+apply_migration on PostToolUse prints a "snapshot now stale" note, re-arms the
+once-per-session hold, and records the tables and columns the migration created,
+so later queries in that session treat those names as known.
 
-v4 (2026-10-13 self-audit, P4: in one week 9 name guesses got past the guard
-and failed in Postgres, and 11 queries on real tables were blocked):
-  9. Columns are checked against THEIR table. v3 let `t.name` through for any
-     alias because some other table has a `name` column. An alias bound to
-     exactly one snapshot table is now checked against that table's column
-     list, plus `table.column` mentions in drift notes (never in a "wrong
-     guesses" section, which names the guesses) and the session's own
-     migrations. An alias bound to several relations, or a table whose
-     section lists no columns, keeps the v3 snapshot-wide check; an alias
-     bound to no snapshot table is still not validated. The bare-name grammar
-     is scoped the same way. A column called `name` is no longer dropped from
-     a table's list as if it were the header row.
- 10. A relation in a non-public schema that is neither a standard Supabase
-     schema nor named in the snapshot (cron.job, net._http_response) is held
-     once per schema per session: such a schema exists only if an extension
-     or a migration made it (42P01 on cron.job, session 9978bd1e).
- 11. `-- schema-repo:` takes a path (absolute, ~, or relative to the dev root
-     or cwd; a repo, a worktree or the snapshot file itself) as well as a repo
-     name. A hint that resolves to nothing is named in every hold and block
-     instead of being dropped without a word.
- 12. Own-migration overlay: apply_migration's PostToolUse records what its
-     SQL creates (CREATE TABLE / VIEW, ADD COLUMN, RENAME) in a per-session
-     state file, and later queries in that session treat those names as known.
- 13. One snapshot per project, chosen by content age, not by location: when
-     several copies declare one ref, the NEWEST header wins (each copy is a
-     dump of the same prod database); ties go to the repo cwd is inside, then
-     to a main checkout (.git is a directory), then to path order. The hold
-     names the pick and why, and lists 3 of the other ~150 copies, not all.
-     (P4 asked for "the main checkout's copy"; on this machine that is the
-     stalest copy — see choose_copy.)
- 14. A query that mixes catalog relations with data tables still satisfies
-     the schema-first hold, and its columns on snapshot tables are now
-     checked (session e1d873ff's guesses rode in on an information_schema
-     subquery). Relation existence (Rules 3 and 5) is not checked in such a
-     query: it is consulting the catalog about exactly that. A catalog-only
-     query still always passes.
-
-The bias, from the suite's header: FALSE NEGATIVES ARE ACCEPTABLE, FALSE
-POSITIVES ARE NOT. Every rule here fails open on any parse uncertainty, and
-any state the hook cannot read or write disables the rule that needs it.
+The bias: FALSE NEGATIVES ARE ACCEPTABLE, FALSE POSITIVES ARE NOT. Every rule
+fails open on any parse uncertainty, and a malformed payload always exits 0.
 
 Exit 0 = allow. Exit 2 = block (stderr is shown to Claude).
+Tests: python3 ~/.claude/hooks/sql-guard.test.py
 """
 
 import datetime
@@ -100,7 +54,7 @@ SNAPSHOT_MAX_STALE_DAYS = 7
 SNAPSHOT_MAX_BYTES = 8 * 1024 * 1024  # a hint may name any file; never slurp a huge one
 HEADER_LINES = 20          # header region scanned for the project ref + date
 PROBE_BYTES = 8192         # bytes read per candidate when probing that header
-OTHERS_SHOWN = 3           # other snapshot copies named in a hold (there are ~150)
+OTHERS_SHOWN = 3           # other snapshot copies named in a hold
 
 DEV_ROOT = os.environ.get("SQL_GUARD_DEV_ROOT") or os.path.expanduser("~/dev")
 SETTINGS = os.environ.get("SQL_GUARD_SETTINGS") or os.path.expanduser(
@@ -177,11 +131,11 @@ def strip_sql(q: str) -> str:
     Single left-to-right pass: strings/dollar-bodies/comments are consumed by ONE
     alternation, so a `--` inside a quoted region can never be eaten as a comment.
     (Sequential re.sub passes with comments first false-blocked legit single
-    statements AND false-passed real multi-statement SQL — QA finding 2026-07-11.)
+    statements AND false-passed real multi-statement SQL.)
     """
     return re.sub(
         r"'(?:[^']|'')*'"  # standard string literal ('' = escaped quote)
-        r'|"(?:[^"]|"")*"'  # double-quoted identifier / COLLATE "C" (QA 2026-09-19)
+        r'|"(?:[^"]|"")*"'  # double-quoted identifier / COLLATE "C"
         r"|\$([A-Za-z_][A-Za-z0-9_]*|)\$.*?\$\1\$"  # dollar-quoted body, tag may have digits or be empty
         r"|--[^\n]*"  # line comment
         r"|/\*.*?\*/",  # block comment
@@ -206,7 +160,7 @@ def neutralize_from_operators(s: str) -> str:
     s = re.sub(r"\bis\s+(?:not\s+)?distinct\s+from\b", " <> ", s)
     # FOR UPDATE / FOR SHARE is a row-locking clause; without this the UPDATE
     # pattern reads "SELECT ... FOR UPDATE SKIP LOCKED" as UPDATE of a table
-    # named "skip" (QA 2026-09-19: 237 of 2370 real-schema queries, v2 and v3).
+    # named "skip" (a real false positive).
     s = re.sub(r"\bfor\s+(?:no\s+key\s+|key\s+)?(?:update|share)\b", " ", s)
     s = re.sub(
         r"\b(extract|substring|substr|trim|overlay|position)\s*\(([^()]*?)\bfrom\b",
@@ -308,13 +262,7 @@ def choose_copy(matches, cwd: str):
     worktree inherited from one refresh) go to the repo cwd is inside, then to
     a main checkout, then to path order.
 
-    Not "the main checkout always": on 2026-10-13 both main checkouts held the
-    STALEST copy on the machine (delta-agents on a feature branch at
-    2026-09-14, Operator Base's local main at 2026-09-18, while worktrees cut
-    from origin/main held 2026-10-11 and 2026-10-02). And not v3's "the copy
-    in the repo cwd is inside, however old": that pinned session c4477e9f to a
-    25-day-old copy. Nor v3's tie-break by path alone, under which every `da-*`
-    worktree sorted ahead of `delta-agents`."""
+    The main checkout is often the stalest copy, so it does not win by default."""
     repo = {p: os.path.realpath(os.path.dirname(os.path.dirname(p))) for p in matches}
     stamp = {p: header_stamp(p) for p in matches}
     here = os.path.realpath(cwd) if isinstance(cwd, str) and cwd else ""
@@ -363,7 +311,7 @@ def resolve_snapshot(project_id, cwd: str, raw_query: str):
         return matches[0], [], "ok", notes
 
     # Several repos/worktrees hold a snapshot for one project: the normal state
-    # of ~/dev (about 150 copies, one per worktree, each frozen at creation).
+    # with git worktrees (one copy per worktree, each frozen at creation).
     path, why = choose_copy(matches, cwd)
     others = [m for m in matches if m != path]
     shown = ", ".join(others[:OTHERS_SHOWN])
@@ -382,8 +330,7 @@ def read_snapshot(path: str) -> str:
         return ""
 
 
-# A table's heading: `### tenants`, ``### `tenants` `` or, since the 2026-10
-# delta-agents snapshots, ``### `wallet_ledger` (partitioned parent)``. Not
+# A table's heading: `### orders`, ``### `orders` `` or ``### `orders` (partitioned parent)``. Not
 # ``## `contact_id` type varies by table``: only a (...) may follow the name.
 TABLE_HEADING_RE = re.compile(
     r"^#{2,4}\s+(?:`([A-Za-z_]\w*)`(?:\s+\([^()\n]*\))?|([A-Za-z_]\w*))\s*$")
@@ -405,7 +352,7 @@ def snapshot_tables(text: str):
 def strip_guess_sections(text: str) -> str:
     """The snapshot minus any section whose heading says guess/wrong/mistake.
     The real snapshots' "Common wrong guesses" tables list exactly the
-    guesses (`tenants.name`, the `agents` table), so every allowance read
+    guesses (`orders.title`, the `users` table), so every allowance read
     from prose must be read from this, never from the whole document."""
     out, skip_level = [], None
     for line in text.splitlines():
@@ -465,7 +412,7 @@ def snapshot_tokens(prose: str):
 
 def snapshot_mentions(prose: str, known):
     """table -> columns the snapshot's prose (strip_guess_sections output)
-    names as `table.column`, e.g. a drift note "`tenant_contacts.notes` is
+    names as `table.column`, e.g. a drift note "`orders.notes` is
     live in prod but absent from the body below"."""
     out = {}
     for tbl, col in QUALIFIED_RE.findall(prose.lower()):
@@ -519,7 +466,7 @@ def extract_relations(stripped: str):
         # (without it, "unnest(" matched as table "unnes" — caught in testing).
         # LATERAL/ONLY are consumed as optional keywords so "JOIN LATERAL fn(...)"
         # validates fn (excluded by the paren lookahead), not the keyword itself
-        # (QA 2026-07-19: 'lateral'/'only' were captured as phantom tables).
+        # ('lateral' and 'only' are not tables).
         r"\b(?:from|join)\s+(?:lateral\s+|only\s+)?([a-z_][\w.]*)\b(?!\s*\()",
         r"\bupdate\s+(?:only\s+)?([a-z_][\w.]*)",
         r"\binsert\s+into\s+([a-z_][\w.]*)",
@@ -545,7 +492,7 @@ def is_catalog_relation(schema: str, name: str) -> bool:
 def extract_tables(stripped: str):
     """Public-schema tables referenced by the query, schema prefix dropped.
     The snapshot covers `public` only, so auth.users / storage.objects are not
-    absences — they are out of scope (QA 2026-09-19); catalogs (pg_class,
+    absences — they are out of scope; catalogs (pg_class,
     unqualified) are never data tables."""
     return {name for schema, name in extract_relations(stripped)
             if schema in ("", "public") and not is_catalog_relation(schema, name)}
@@ -630,9 +577,8 @@ def validate_columns(stripped: str, known, columns, tokens, mentions, overlay):
     # (see its definition) that a query must match end to end to be scanned.
     #
     # This is deliberately a whitelist of query SHAPES, not a blacklist of
-    # tokens. The blacklist version shipped on 2026-09-19 and two independent
-    # QA passes found four distinct false-positive classes in it within the
-    # hour: `AT TIME ZONE`/`ISNULL`/`COLLATE "C"` (unknown keywords), the alias
+    # tokens. A token blacklist
+    # had four classes of false positives: `AT TIME ZONE`/`ISNULL`/`COLLATE "C"` (unknown keywords), the alias
     # of a JOINed non-public table read as a column of the public one, the
     # second alias of a comma join, and the `E` of an E'...' escape string.
     # Each fix was another token or shape added to the blacklist, which is the
@@ -668,9 +614,8 @@ def validate_columns(stripped: str, known, columns, tokens, mentions, overlay):
 def foreign_relations(stripped: str, prose: str, overlay):
     """[(schema, 'schema.name')] for relations in a non-public schema that is
     not a standard Supabase schema, that the snapshot never mentions (neither
-    `schema.anything` nor its extension `pg_<schema>`: Operator Base's
-    snapshot documents pg_cron and `cron.job`, and cron worked in 31 of its
-    sessions), and that this session's migrations did not create."""
+    `schema.anything` nor its extension `pg_<schema>`: some projects'
+    snapshot documents pg_cron and `cron.job`), and that this session's migrations did not create."""
     s = neutralize_from_operators(stripped.lower())
     # A qualifier that is an alias is a column reference after a FROM the
     # neutralizer missed (`substring(upper(t.x) FROM t.y)`), not a schema.
@@ -935,10 +880,10 @@ def main() -> None:
     marker, migfile = session_paths(data.get("session_id"))
 
     # Any pg_* relation or function, not a fixed list — pg_stat_activity,
-    # pg_roles, pg_extension and pg_trigger were all missing from it (QA
-    # 2026-09-19). Schema was consulted: that satisfies the hold for the rest of
+    # pg_roles, pg_extension and pg_trigger were all missing from one.
+    # Schema was consulted: that satisfies the hold for the rest of
     # the session. A catalog-only query passes outright; one that also reads
-    # data tables goes on to validation (v4 item 14).
+    # data tables goes on to validation.
     catalog = bool(CATALOG_RE.search(stripped))
     if catalog:
         write_quiet(marker, "schema-consulted\n")
@@ -978,7 +923,7 @@ def main() -> None:
                 if age is not None and age > SNAPSHOT_MAX_STALE_DAYS:
                     lines.append(
                         f"That is STALE (>{SNAPSHOT_MAX_STALE_DAYS}d) — a stale snapshot "
-                        "caused wrong-column guesses in a recent session. Run "
+                        "leads to wrong-column guesses. Run "
                         "/schema-snapshot to refresh it.")
             lines += notes
             print(
@@ -986,8 +931,7 @@ def main() -> None:
                 + "\n".join(f"- {n}" for n in lines)
                 + "\nConfirm the schema for the tables you are about to touch: read the "
                 "snapshot above, or run an information_schema.columns query (catalog-only "
-                "queries always pass this guard). Guessed column names cost retries in "
-                "10+ recent sessions.\nRe-run this exact query after checking; this guard "
+                "queries always pass this guard). Guessed column names cost retries.\nRe-run this exact query after checking; this guard "
                 "will not fire again this session.",
                 file=sys.stderr,
             )
@@ -1013,7 +957,7 @@ def main() -> None:
     # Skipped when the query also reads the catalog: it is consulting existence
     # (to_regclass, pg_class, information_schema.tables) and the tables it
     # names are often ones a migration made after the snapshot. Its columns on
-    # snapshot tables are still checked (Rule 4), which is what catches e1d873ff.
+    # snapshot tables are still checked (Rule 4).
     unknown = [] if catalog else [
         t for t in sorted(extract_tables(stripped))
         if t not in known and t not in tokens and t not in overlay["tables"]]
@@ -1054,7 +998,7 @@ def main() -> None:
             if real:
                 msgs.append(f"  {tbl} columns per the snapshot: {', '.join(real)}")
         print(with_notes(
-            "BLOCKED (sql-guard v4): query references column(s) the schema snapshot "
+            "BLOCKED (sql-guard): query references column(s) the schema snapshot "
             "does not have on the table they are read from:\n" + "\n".join(msgs) + "\n"
             + drift_tail, notes),
             file=sys.stderr,

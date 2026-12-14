@@ -7,8 +7,8 @@ Runs only on Bash tool calls that invoke git commit or git push.
 - push: scans unpushed commits against upstream (`gitleaks git --log-opts`);
   without an upstream, only the most recent commits — never the full history.
 Scans run from the repo root so the repo's `.gitleaksignore` (fingerprint
-allowlist) is always found. Known false-positive SHAPES (voiceApiKeyRef test
-fixtures, docs `Authorization: Bearer` examples in *.md) are allowlisted via
+allowlist) is always found. Known false-positive SHAPES (docs `Authorization: Bearer`
+examples in *.md) are allowlisted via
 an embedded config extension, injected only when neither the repo nor the
 environment pins its own gitleaks config.
 Fails open: if gitleaks is missing, errors out, or exceeds the internal
@@ -49,11 +49,6 @@ regex = '''sbp_[A-Za-z0-9]{40,}'''
 keywords = ["sbp_"]
 
 [[allowlists]]
-description = "voiceApiKeyRef test fixtures (known false positive)"
-regexTarget = "line"
-regexes = ['''voiceApiKeyRef''']
-
-[[allowlists]]
 description = "docs Authorization: Bearer examples in markdown"
 condition = "AND"
 paths = ['''(?i)\.(md|mdx)$''']
@@ -66,9 +61,8 @@ _GIT_VALUE_OPTS = {
     "-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix",
 }
 
-# Destructive-git guard (weekly audit 2026-07-19, P6): one subagent's mass
-# revert on the shared working tree wiped 11 sibling agents' uncommitted work
-# (~2M+ redo tokens). git-safety.md requires explicit user approval for these
+# Destructive-git guard: one subagent's mass revert on a shared working tree
+# wipes every sibling agent's uncommitted work. git-safety.md requires explicit user approval for these
 # ops — prose the subagent had never read. This hook fires in subagent
 # contexts too, so the rule is now enforced at the tool layer.
 # Override: the user-approved re-run carries a literal `# user-approved`
@@ -86,8 +80,8 @@ def _first_positional(args):
 def _strip_heredoc_bodies(cmd: str) -> str:
     """Drop heredoc body lines so text INSIDE a commit message (e.g. a
     changelog line reading 'git reset --hard now requires approval') is never
-    parsed as a command (QA 2026-07-19: heredoc commits documenting the guard
-    were false-blocked). Fail-open by design: a bogus << match skips lines
+    parsed as a command (heredoc commits that document the guard
+    would be blocked). Fail-open by design: a bogus << match skips lines
     until its tag, which can only under-block, never over-block."""
     out = []
     lines = cmd.split("\n")
@@ -183,9 +177,9 @@ def parses_to_git_subcommand(cmd: str, sub: str) -> bool:
         except ValueError:
             # Unbalanced quotes — e.g. line 1 of the CANONICAL heredoc commit,
             # `git commit -m "$(cat <<'EOF'` — must fail TOWARD scanning, not
-            # away from it (QA 2026-07-19: shlex ValueError → continue meant
-            # the commit-time secret scan never ran on commit-with-heredoc;
-            # a worst case is a harmless extra scan). destructive_git_op keeps
+            # away from it (with a plain `continue` the commit-time secret
+            # scan never runs on a heredoc commit; the worst case here is a
+            # harmless extra scan). destructive_git_op keeps
             # the strict continue: for a BLOCKER, fail-open is the safe side.
             tokens = line.split()
         if not tokens:

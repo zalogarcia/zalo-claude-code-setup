@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
-"""PreToolUse guard for Agent/Task dispatches.
+"""
+PreToolUse guard for Agent/Task dispatches.
 
-Mechanizes the CLAUDE.md subagent model-split policy that the 2026-07-19
-weekly audit showed being skipped under momentum (12 usage-limit friction
-instances across 11 sessions; Fable-bound fan-outs killed mid-wave): built-in
-agent types have no definition file, so a model-less dispatch inherits the
-session model — on a Fable session that silently lands the work on Fable.
-Policy: built-in dispatches pass model:"opus" explicitly.
+Mechanizes the subagent model split in CLAUDE.md. Built-in agent types have no
+definition file, so a dispatch with no model inherits the session model. On a
+Fable session that silently lands high volume work on the most expensive model
+and can end a whole fan-out on a usage limit.
 
 Blocks ONLY when ALL hold:
   - tool is Agent/Task and tool_input has no `model`
@@ -15,13 +14,13 @@ Blocks ONLY when ALL hold:
   - the session model resolves to Fable (last assistant model in the
     transcript, falling back to settings.json "model"; unresolvable -> allow)
 
-Fable-pinned custom agents without an override are held on a known Fable wall.
-The wall comes from the bridge's active-account snapshot or a recent Fable
-tool error in this session. No model is silently substituted. "fork" passes (inherits
-by design; model overrides are ignored for forks anyway). An explicit model
-param always passes — including a deliberate model:"fable".
+A custom agent pinned to Fable is also held, with no override, while this
+session has hit a Fable usage limit that is still in force. No model is ever
+substituted silently. "fork" passes (it inherits by design). An explicit model
+always passes, including a deliberate model:"fable".
 
 Exit 0 = allow. Exit 2 = block (stderr is shown to Claude).
+Tests: python3 ~/.claude/hooks/agent-model-guard.test.py
 """
 
 import json
@@ -71,19 +70,9 @@ def transcript_entries(path):
         return []
 
 
-def fable_wall(data, now=None, state_path=None):
-    """Read only the credential-free active-account wall snapshot and this tail."""
+def fable_wall(data, now=None):
+    """A Fable usage limit this session hit that is still in force, or ""."""
     now = datetime.now(timezone.utc).timestamp() if now is None else now
-    state_path = state_path or os.path.expanduser("~/.claude/state/model-limits.json")
-    try:
-        with open(state_path) as f:
-            state = json.load(f)
-        wall = state["models"]["fable"]
-        until = timestamp(wall.get("until"))
-        if state.get("active") and wall.get("blocked") is True and until and until > now:
-            return "the bridge active-account wall snapshot"
-    except (OSError, ValueError, KeyError, TypeError, AttributeError):
-        pass
     calls = {}
     for item in transcript_entries(data.get("transcript_path")):
         at = timestamp(item.get("timestamp"))
@@ -130,7 +119,7 @@ def fable_wall(data, now=None, state_path=None):
     return ""
 
 
-def evaluate(data, now=None, state_path=None):
+def evaluate(data, now=None):
     if not isinstance(data, dict) or data.get("tool_name") not in ("Agent", "Task"):
         return ""
     tool_input = data.get("tool_input") or {}
@@ -138,13 +127,12 @@ def evaluate(data, now=None, state_path=None):
         return ""
     subagent = (tool_input.get("subagent_type") or "").strip().lower()
     if subagent in FABLE_PINNED:
-        wall = fable_wall(data, now=now, state_path=state_path)
+        wall = fable_wall(data, now=now)
         if wall:
             return (
                 "BLOCKED (agent-model-guard): Fable is walled, according to " + wall + ". "
-                "For a verifier of Opus-authored work use the cross-family Codex skill "
-                "in review or ask mode. An Opus verifier may run second, never alone. "
-                "For other work choose and pass a model explicitly. No model was substituted."
+                "Choose a model and pass it explicitly (model:'opus' is the usual "
+                "fallback). No model was substituted."
             )
         return ""
     if subagent in PASS_TYPES or subagent not in BUILTIN_INHERITING:
@@ -155,7 +143,7 @@ def evaluate(data, now=None, state_path=None):
         "BLOCKED (agent-model-guard): model-less dispatch of built-in agent type "
         f"'{subagent or 'general-purpose'}' on a Fable session would inherit Fable. "
         "CLAUDE.md split policy: built-in/high-volume dispatches pass model:'opus' "
-        "explicitly (half-price tokens, protects the Fable session limit). "
+        "explicitly (cheaper tokens, protects the Fable session limit). "
         "Re-dispatch with model:'opus', or model:'fable' explicitly if this single "
         "dispatch's verdict quality warrants it."
     )

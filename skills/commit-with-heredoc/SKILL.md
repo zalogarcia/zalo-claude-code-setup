@@ -1,6 +1,6 @@
 ---
 name: commit-with-heredoc
-description: Create a multi-line git commit using the correct heredoc-inside-$(...) quoting pattern, with the Co-Authored-By trailer. Use whenever the user asks to commit, when a workflow needs to commit changes, or when a multi-line commit message is required. Eliminates re-deriving the tricky quoting and ensures a consistent commit-message style.
+description: Create a multi-line git commit using the correct heredoc-inside-$(...) quoting pattern, with the Verified-by and Co-Authored-By trailers. Use whenever the user asks to commit, when a workflow needs to commit changes, or when a multi-line commit message is required. Eliminates re-deriving the tricky quoting and ensures a consistent commit-message style.
 ---
 
 Produce git commits with multi-line messages safely. The HEREDOC-inside-`$(...)` pattern is the only quoting that survives newlines, single quotes, and backticks in the body without escaping headaches.
@@ -8,7 +8,7 @@ Produce git commits with multi-line messages safely. The HEREDOC-inside-`$(...)`
 ## When to invoke
 
 - Any time the user says "commit" / "commit this" / "create a commit"
-- At the end of the `ship-to-prod` skill, `/autopilot`, `/bug`, or any workflow that finishes by committing
+- At the end of `/autopilot`, `/bug`, or any workflow that finishes by committing
 - When asked to commit with a specific message style (conventional commits, etc.)
 
 Skip for: trivial single-word commit messages where `git commit -m "fix typo"` is fine.
@@ -34,6 +34,7 @@ git commit -m "$(cat <<'EOF'
 
 <optional: BREAKING CHANGE / Fixes #123 / Refs #456>
 
+Verified-by: <the gate that ran green in this turn, with its result, or none>
 Co-Authored-By: Claude <model name> <noreply@anthropic.com>
 EOF
 )"
@@ -64,7 +65,23 @@ Check `git log --oneline -20` to see what the repo uses, then match.
 - Reference issues/PRs at the bottom: `Fixes #123`, `Refs #456`
 - For breaking changes, include `BREAKING CHANGE: <description>` in the footer
 
-## Trailer
+## Trailers
+
+### Verified-by (every commit)
+
+Every commit carries one `Verified-by:` trailer saying how this exact change was verified, in the trailer block just above `Co-Authored-By:`:
+
+```
+Verified-by: python3 hooks/x.test.py (26 passed), bash scripts/dash-check.sh (0)
+Verified-by: npm run typecheck && npm test (exit 0, 412 passed)
+Verified-by: none
+```
+
+- Name the command that ran green **in this turn** on these bytes, with its result (exit code or pass count). A gate that ran before your last edit does not count.
+- Write `Verified-by: none` when nothing ran (a docs typo, a revert, a work in progress commit); a short reason after it is fine (`Verified-by: none (docs only)`). `none` is an honest answer; leaving the trailer out hides that nothing ran.
+- One line; several gates go on that line, comma separated.
+
+### Co-Authored-By
 
 Always include the Co-Authored-By trailer for AI-assisted commits:
 
@@ -109,6 +126,7 @@ If the commit fails due to a pre-commit hook:
 - ❌ Closing `EOF` with leading whitespace — heredoc doesn't terminate
 - ❌ `git add .` followed by `git commit` — risks staging unrelated files / secrets
 - ❌ Skipping the `git diff --cached` review — you commit blind
+- ❌ A `Verified-by:` naming a gate that did not run in this turn, or ran before the last edit: write `none` instead
 
 ## Example (filled in)
 
@@ -121,10 +139,11 @@ auth.signInWithOtp() under the hood. Existing password accounts
 continue to work; this only adds a parallel entry path.
 
 Why: reduces signup friction by ~40% based on the staging A/B test
-(Linear EHR-204).
+(issue 204).
 
 Refs #204
 
+Verified-by: npm run typecheck && npm test (exit 0, 412 passed)
 Co-Authored-By: Claude <model name> <noreply@anthropic.com>
 EOF
 )"

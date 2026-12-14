@@ -66,7 +66,7 @@ def write_payload(file_path, content, transcript_path, session="s1"):
 BAN = "Write the reel captions. NO EM DASHES anywhere in the copy."
 BAN_HYPHEN = "Formatting rules: no em-dashes, no en dashes, plain punctuation only."
 BAN_SENTENCE = "Em dashes are banned in every deliverable."
-NO_BAN = "Write the reel captions in Zalo's voice. Keep it short."
+NO_BAN = "Write the reel captions in the brand voice. Keep it short."
 
 passed = failed = 0
 

@@ -1,91 +1,58 @@
 #!/usr/bin/env python3
-"""PostToolUse (Agent|Task): a concerned qa-agent verdict must not route as a
+"""
+PostToolUse (Agent|Task): a concerned qa-agent verdict must not route as a
 clean pass.
 
-Why this exists (harness sweep 2026-09-19, measured on the complete 30 day
-population of 57 pass class subagent returns extracted from 3,308 transcripts)
----------------------------------------------------------------------------
+Why this exists
+---------------
 `~/.claude/agents/qa-agent.md` gives the agent a THREE value verdict
-(PASS / PASS WITH CONCERNS / FAIL). `~/.claude/rules/agent-contracts.md` gave
-qa-agent TWO non blocked markers. The middle value had no marker, so it
-collapsed onto the pass side, and every orchestrator routes on the marker
-alone (`~/.claude/commands/autopilot.md:1304`).
-
-Measured on the 47 returns that carry `## VERIFICATION PASSED`:
-  21 say `Assessment: PASS WITH CONCERNS` in the body
-  17 say `**Status:** DONE_WITH_CONCERNS`
-   1 says `Assessment: FAIL` and emits the pass marker anyway
-So 23 of 47 clean looking passes were not clean passes. The contract now maps
-PASS WITH CONCERNS and FAIL onto `## ISSUES FOUND`; this hook is the mechanism
-that catches a return that did not get the memo, at the exact moment the
-orchestrator is about to route it.
+(PASS / PASS WITH CONCERNS / FAIL) and `~/.claude/rules/agent-contracts.md` gives
+it TWO non blocked markers. Orchestrators route on the marker alone, so a return
+that says PASS WITH CONCERNS under a pass marker reads as a clean pass. The
+contract maps PASS WITH CONCERNS and FAIL onto `## ISSUES FOUND`; this hook
+catches a return that did not follow it, at the moment the orchestrator is about
+to route it.
 
 What it does
 ------------
-Fires only on a return carrying a `## VERIFICATION PASSED` marker line (qa
-agent's pass marker, and nobody else's). Two checks, both pure regex over two
-field names, no model call:
+The two verdict checks fire only on a return carrying a `## VERIFICATION
+PASSED` marker line; the origin and verdict line checks also fire on
+`## ISSUES FOUND`. All four are pure regex, no model call:
 
   MISMATCH   the body's own verdict contradicts the pass marker
              (Assessment is PASS WITH CONCERNS or FAIL, or Status is
              DONE_WITH_CONCERNS / NEEDS_CONTEXT / BLOCKED).
-  INCOMPLETE the pass class marker is missing one of the two mandated fields:
+  INCOMPLETE the pass marker is missing one of the two mandated fields:
              an `Assessment:` line, or an evidence line carrying a command and
-             its result (`**Commands run:**`, qa-agent's own field name, or the
-             generic `**Verification:**`).
+             its result (`**Commands run:**` or `**Verification:**`).
+  UNTAGGED   a finding heading (`**[HIGH] ...**`) whose block carries no origin
+             tag, INTRODUCED or PRE-EXISTING, in capitals. Only INTRODUCED
+             findings can block a ship or start a fix round, so an untagged
+             finding cannot be routed.
+  NO LINE    no `VERDICT:` line. A script that counts reviews reads only that
+             line, so a return without one counts as no review.
 
-On either, it injects `hookSpecificOutput.additionalContext` naming the
-routing target and the consequence. It does NOT block: the audit already ran
-and blocking a returned verdict throws the whole audit away. The nudge lands
-in the orchestrator's context at the routing decision, which is the only
-moment it can change anything.
+On any of them, it injects `hookSpecificOutput.additionalContext` naming the
+routing target and the consequence. It does NOT block: the audit already ran,
+and blocking a returned verdict throws the whole audit away.
 
 What it reads, and what it deliberately does not
 ------------------------------------------------
-The Agent tool's result dict carries the DISPATCH PROMPT next to the return
-(measured: 266 of 266 real agent results under ~/.claude/projects have a
-`prompt` key beside `content`). The dispatch prompt routinely quotes the
-marker names and the return template, so scanning it would let an
-orchestrator's own prompt satisfy the evidence check, and would attribute a
-pass marker to a return that never emitted one. So: when the response carries
-a `content` key, ONLY `content` is read; `prompt` and `description` are never
-read.
+The Agent tool's result carries the DISPATCH PROMPT next to the return, and the
+prompt routinely quotes the marker names. When the response carries a `content`
+key, ONLY `content` is read.
 
-False positive control (calibrated against the real 47 return population,
-/tmp/jev-harness/pass_markers.json):
+False positive control:
 - closed fenced code blocks are stripped, so an agent that QUOTES the contract
-  (a session editing these very files) is not flagged. An UNCLOSED fence is
-  left alone rather than swallowing the rest of the return.
-- the verdict is the LAST `Assessment:` line, not the first, and the template
-  echo `PASS / PASS WITH CONCERNS / FAIL` is never read as a verdict.
-- prose that merely mentions "PASS WITH CONCERNS" (skeptic pass 4 text says
-  exactly that) is ignored: only the Assessment FIELD line counts.
-- the concern test is the PHRASE "WITH CONCERNS", not the word "concern", so
+  is not flagged. An UNCLOSED fence is left alone.
+- the verdict is the LAST `Assessment:` line, and the template echo
+  `PASS / PASS WITH CONCERNS / FAIL` is never read as a verdict.
+- prose that merely mentions "PASS WITH CONCERNS" is ignored.
+- the concern test is the PHRASE "WITH CONCERNS", so
   `Assessment: PASS (no concerns)` is a clean pass.
-Result on the real population: 23 of 47 flagged MISMATCH, 1 flagged
-INCOMPLETE, 23 clean passes through untouched, 0 hand checked false positives.
 
-Scope, deliberately narrow
---------------------------
-qa-agent's pass marker only. `## OUTCOMES PASSED` (outcomes-grader),
-`## UI VERIFIED` (live-test) and `## IMPLEMENTATION COMPLETE` are untouched.
-
-Codex: this hook has an `Agent|Task` matcher, and codex-sync.py drops those
-deliberately (Codex has no subagent tool). The CONTRACT half of the fix does
-reach Codex, through the generated `~/.codex/agents/qa-agent.toml`.
-
-Fail open contract: this hook runs on every Agent/Task return in EVERY session
-on this machine. Any internal error, malformed stdin, unknown payload or
-signal (BaseException) => exit 0, no output. It must never exit non zero.
-
-Wiring. `~/.claude/settings.json` is gitignored on this machine, so the entry
-below is NOT carried by any commit. Recreate it by hand on a fresh checkout,
-under `hooks.PostToolUse`:
-
-    {"matcher": "Agent|Task",
-     "hooks": [{"type": "command",
-                "command": "python3 /Users/zalo/.claude/hooks/qa-verdict-guard.py",
-                "timeout": 10}]}
+Scope: qa-agent's markers only. Fail open: any internal error exits 0 with no
+output. It must never exit non zero.
 
 Tests: python3 ~/.claude/hooks/qa-verdict-guard.test.py
 """
@@ -131,6 +98,24 @@ TEMPLATE_ECHO = re.compile(r"(?i)PASS\s*/\s*PASS\s+WITH\s+CONCERNS\s*/\s*FAIL")
 # matters.
 FENCE = re.compile(r"(?ms)^[ \t]{0,3}(`{3,}|~{3,})[^\n]*\n.*?^[ \t]{0,3}\1[ \t]*$")
 
+# qa-agent's findings marker. `## UI ISSUES FOUND` (live-test) does not match:
+# "UI" sits between the hashes and the words.
+ISSUES_MARKER = re.compile(r"(?m)^[ \t]{0,3}##[ \t]*\**[ \t]*ISSUES[ \t]+FOUND\b")
+
+# A finding heading: a bracketed severity at the start of a line, after any
+# bullet, number, quote, table pipe, heading hashes or bold stars.
+FINDING = re.compile(r"(?mi)^[ \t>*\-|#\d.)]{0,12}\**[ \t]*\[(CRITICAL|HIGH|MEDIUM|LOW)\][^\n]*$")
+# A finding's block ends at the next finding heading or the next ##/### heading.
+BLOCK_END = re.compile(r"(?m)^[ \t]{0,3}#{2,3}[ \t]")
+# The verdict line a round counter reads. The Agent tool can add its own text after a
+# return, so here it may sit on any line; the ledger holds the saved return to
+# the last line.
+VERDICT_LINE = re.compile(
+    r"(?m)^VERDICT: (?:PASS|REEVALUATE|BLOCKED"
+    r"|FINDINGS (?:critical=\d+ high=\d+ medium=\d+ low=\d+|p0=\d+ p1=\d+ p2=\d+ p3=\d+))[ \t]*$")
+# The origin tag: capitals only, so prose ("introduced last week") is not a tag.
+ORIGIN = re.compile(r"\b(INTRODUCED|PRE[-_ ]?EXISTING)\b")
+
 CONCERN_STATUSES = ("DONE_WITH_CONCERNS", "NEEDS_CONTEXT", "BLOCKED")
 OWN_BRANCH_STATUSES = ("NEEDS_CONTEXT", "BLOCKED")
 
@@ -143,7 +128,7 @@ EMPTY_EVIDENCE = re.compile(
 # was left blank, not filled in by a list underneath it.
 NEXT_FIELD = re.compile(
     r"(?i)^[*_#>\s]*(Files\s+reviewed|Status|Summary|Assessment|Concerns|"
-    r"Blockers|Verification|Commands?\s+run|Files\s+changed)\**\s*[:|]")
+    r"Blockers|Verification|Commands?\s+run|Files\s+changed|VERDICT)\**\s*[:|]")
 
 MAX_BODY = 600000
 MAX_QUOTE = 160
@@ -287,6 +272,43 @@ def evaluate(body):
     return None
 
 
+def untagged_findings(body):
+    """Return (untagged titles, total findings) for a qa-agent return, or None
+    when the return carries neither qa-agent marker."""
+    if not (PASS_MARKER.search(body) or ISSUES_MARKER.search(body)):
+        return None
+    heads = list(FINDING.finditer(body))
+    untagged = []
+    for i, m in enumerate(heads):
+        end = heads[i + 1].start() if i + 1 < len(heads) else len(body)
+        stop = BLOCK_END.search(body, m.end(), end)
+        block = body[m.start():stop.start() if stop else end]
+        if not ORIGIN.search(block):
+            untagged.append(_q(clean(m.group(0)).strip(" -|>#")))
+    return untagged, len(heads)
+
+
+LINE_NUDGE = (
+    "qa-verdict-guard: this qa-agent return has no `VERDICT:` line. "
+    "The contract counts a return without it as no review at all. Route it by its "
+    "marker as usual. If this review has to count as a pass, dispatch the audit once "
+    "more and require the line (agents/qa-agent.md, Verdict line); do not write the "
+    "line in by hand."
+)
+
+ORIGIN_NUDGE = (
+    "qa-verdict-guard: {n} of {total} findings in this qa-agent return carry no "
+    "origin tag, INTRODUCED or PRE-EXISTING ({titles}). Per "
+    "~/.claude/rules/agent-contracts.md only an INTRODUCED finding can block a ship "
+    "or start a fix round; a PRE-EXISTING one goes to the Follow ups list and never "
+    "starts a fix round. Before you start a fix round, tag each untagged finding "
+    "yourself: run git blame on its file:line against the diff's base. A line the "
+    "diff adds or changes, or newly makes reachable, is INTRODUCED; a line blame "
+    "puts on the base, which the diff does not make worse, is PRE-EXISTING. Do not "
+    "re dispatch the audit just to get the tags."
+)
+
+
 MISMATCH_NUDGE = (
     "qa-verdict-guard: this return carries `## VERIFICATION PASSED` but {why}. "
     "Per ~/.claude/rules/agent-contracts.md this is NOT a clean pass. {route} "
@@ -341,14 +363,25 @@ def main():
     if resp is None:
         return
     body = return_text(resp)
-    if "VERIFICATION" not in body:
+    if "VERIFICATION" not in body and "ISSUES" not in body:
         return
-    verdict = evaluate(strip_fences(body))
-    if not verdict:
+    body = strip_fences(body)
+    nudges = []
+    verdict = evaluate(body)
+    if verdict:
+        nudges.append(build_nudge(*verdict))
+    tags = untagged_findings(body)
+    if tags and tags[0]:
+        untagged, total = tags
+        shown = "; ".join(untagged[:4]) + ("; ..." if len(untagged) > 4 else "")
+        nudges.append(ORIGIN_NUDGE.format(n=len(untagged), total=total, titles=shown))
+    if (PASS_MARKER.search(body) or ISSUES_MARKER.search(body)) and not VERDICT_LINE.search(body):
+        nudges.append(LINE_NUDGE)
+    if not nudges:
         return
     print(json.dumps({"hookSpecificOutput": {
         "hookEventName": data.get("hook_event_name") or "PostToolUse",
-        "additionalContext": build_nudge(*verdict),
+        "additionalContext": "\n\n".join(nudges),
     }}), flush=True)
 
 

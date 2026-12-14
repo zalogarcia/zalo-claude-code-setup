@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# PreCompact hook — writes/overwrites .claude/HANDOFF.md in the current project
+# PreCompact hook — writes .claude/HANDOFF.md in the current project (HANDOFF.auto.md when
+# the user has their own HANDOFF.md there; only a file this hook wrote is ever replaced)
 # so the post-compaction context can recover branch/worktree/plan state.
 # Companion line lives in ~/.claude/META_RULE.md ("After compaction, read
 # .claude/HANDOFF.md ...") — META_RULE.md is re-injected by session-start.sh
@@ -36,7 +37,15 @@ main() {
 
   mkdir -p "$cwd/.claude" 2>/dev/null || return 0
 
+  # Never overwrite a HANDOFF.md the user wrote: only replace one this hook wrote itself.
+  local marker="# Session Handoff (auto-written by PreCompact hook)"
   local out="$cwd/.claude/HANDOFF.md"
+  if [ -f "$out" ] && [ "$(head -n 1 "$out" 2>/dev/null)" != "$marker" ]; then
+    out="$cwd/.claude/HANDOFF.auto.md"
+    if [ -f "$out" ] && [ "$(head -n 1 "$out" 2>/dev/null)" != "$marker" ]; then
+      return 0 # both names hold the user's own notes: write nothing
+    fi
+  fi
   local tmp="$out.tmp.$$"
 
   {

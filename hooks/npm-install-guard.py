@@ -1,32 +1,23 @@
 #!/usr/bin/env python3
-"""PreToolUse guard: agent-initiated package installs.
+"""
+PreToolUse guard: agent-initiated package installs.
 
 Why this exists
 ---------------
-2026-08-04, npm supply chain: keyv 6.0.0, flat-cache 6.1.24,
-file-entry-cache 11.1.6, cacheable-request 13.0.20, cache-manager 7.2.10 and
-7 sibling packages were published with a `preinstall` dropper (setup.mjs +
-Math_Symbol.js). It ran during `npm install`, before install even finished,
-and harvested npm tokens, GitHub PATs and OIDC tokens, AWS creds, Vault and
-K8s tokens, Stripe and Slack keys, SSH keys, .env files and Terraform state.
-433+ further packages were infected by worm propagation. Detection came within
-hours of publish, which is exactly the window a cooldown closes.
-
-Zalo's box was clean (his lockfiles pinned older versions), but the exposure
-shape is specific and worth naming: HE does not type `npm install`. Autopilot
-runs, /goal loops and the Telegram bg workers do, unsupervised, at 3am, on a
-machine holding live Supabase, Stripe, Retell, ISN, Telegram and OpenAI creds.
-Every Bash tool call is by definition agent-initiated — so this guard gates
-all of them, and Zalo stays completely free in his own terminal.
+npm supply chain attacks publish a poisoned version with a `preinstall` script
+that runs during `npm install` and harvests tokens, keys and .env files.
+Detection usually comes within hours or days of publish, which is exactly the
+window a cooldown closes. An agent that runs unattended on a machine with live
+credentials should not be the one that installs a version published an hour ago.
+Every Bash tool call is agent-initiated, so this guard gates all of them, and
+you stay completely free in your own terminal.
 
 Division of labour with ~/.npmrc
 -------------------------------
-`min-release-age=7` in ~/.npmrc covers the WHOLE dependency tree including
-transitive deps, which is what actually matters (keyv is nearly always
-transitive). But it needs npm >= 11.10.0 and the box had 10.9.2, where the key
-is silently ignored. So this hook enforces the same 7-day cooldown itself, for
-direct installs, over the live registry — protection that does not wait on the
-npm upgrade. Once npm is upgraded the two overlap, deliberately.
+`min-release-age=7` in ~/.npmrc covers the WHOLE dependency tree, transitive
+deps included, but it needs npm >= 11.10.0; older versions ignore the key
+silently. This hook enforces the same 7-day cooldown for direct installs, over
+the live registry. With a new npm the two overlap, deliberately.
 
 What it BLOCKS
 --------------
@@ -36,8 +27,8 @@ What it BLOCKS
    even when it IS already a dependency.
 3. Bare `npm install` in a repo that has a lockfile -> must be `npm ci`, which
    installs exactly the lockfile and cannot pull a new version through a caret
-   range. This is most of why the keyv wave missed this machine.
-4. Global installs (`-g` / `--global`) — system-wide, needs a human.
+   range.
+4. Global installs (`-g` / `--global`): system-wide, needs a human.
 5. Anything that weakens the protections: `--min-release-age` below 7,
    `--ignore-scripts=false`, `npm config set min-release-age <7`.
 6. yarn add / pnpm add / bun add equivalents.
@@ -48,19 +39,17 @@ What it ALLOWS
 bare `npm install` where no lockfile exists yet, re-installing an existing
 dependency that has cleared the cooldown, and every non-install command.
 
-KNOWN GAP (deliberate, documented rather than half-guarded)
------------------------------------------------------------
-`npx <pkg>` downloads and executes in one step and is NOT gated here — `npx
-tsx`, `npx playwright`, `npx supabase` are load-bearing across these repos and
-blocking them would break far more than it protects. `npm ci`/`--ignore-
-scripts` do not cover it either. If that gap ever needs closing, gate npx on
-"is this package already in node_modules" rather than on the registry.
+Not covered, on purpose: `npx <pkg>` downloads and executes in one step and is
+not gated here, because `npx tsx` or `npx playwright` are everyday commands.
 
-There is no in-band override. If Zalo wants a package installed, he installs it
-in his own terminal. Do not work around this guard — report the block.
+There is no in-band override. If you want a package installed, install it in
+your own terminal. An agent that hits this guard reports the block.
 
 Exit 0 = allow. Exit 2 = block (stderr is shown to Claude).
+Tests: python3 ~/.claude/hooks/npm-install-guard.test.py
 """
+
+from __future__ import annotations
 
 import json
 import os
@@ -111,6 +100,8 @@ SAFE_VERBS = {
 }
 
 OPERATORS = {"&&", "||", ";", "|", "&", "\n"}
+# Markers around the segments of a `bash -c "..."`: a cd in there does not change the outer shell.
+SUBSHELL_START, SUBSHELL_END = "\0subshell-start", "\0subshell-end"
 SHELLS = {"sh", "bash", "zsh", "dash", "ksh"}
 
 HEREDOC_RE = re.compile(r"<<-?\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1")
@@ -121,8 +112,7 @@ def strip_heredocs(command: str) -> str:
 
     Writing a brief or a doc that CONTAINS the text `npm install foo` is not
     installing anything, but shlex would happily tokenise the heredoc body and
-    read it as a command. Since a lot of what gets written on this box is
-    exactly that (worker briefs, rules files, this hook's own docstring), the
+    read it as a command. The
     body is dropped and only the surrounding command is parsed.
     """
     lines = command.splitlines()
@@ -189,15 +179,20 @@ def segments(command: str, _depth: int = 0):
         if cur:
             out.append(cur)
 
-    if _depth < 2:
-        for seg in list(out):
+    if _depth < 2:  # unwrap `bash -c "..."` in place, so order (and so cd tracking) is kept
+        nested = []
+        for seg in out:
+            nested.append(seg)
             if (
                 len(seg) >= 3
                 and os.path.basename(seg[0]) in SHELLS
                 and seg[1].startswith("-")
                 and "c" in seg[1]
             ):
-                out.extend(segments(seg[2], _depth + 1))
+                nested.append([SUBSHELL_START])
+                nested.extend(segments(seg[2], _depth + 1))
+                nested.append([SUBSHELL_END])
+        out = nested
     return out
 
 
@@ -261,7 +256,7 @@ def split_spec(spec: str):
 def age_days(name: str, version: str | None):
     """Days since `version` (or dist-tags.latest) was published. None = unknown.
 
-    Shells out to curl rather than urllib on purpose: this box's system python
+    Shells out to curl rather than urllib on purpose: the system python
     has no usable CA bundle (`CERTIFICATE_VERIFY_FAILED` on every https call),
     which made urllib return None for every package and — because this guard
     fails closed — would have blocked every install on the machine. curl works.
@@ -282,9 +277,15 @@ def age_days(name: str, version: str | None):
     except Exception:
         return None, None
     times = meta.get("time") or {}
-    resolved = version
-    if not resolved or resolved not in times:
-        resolved = (meta.get("dist-tags") or {}).get("latest")
+    tags = meta.get("dist-tags") or {}
+    if version and version in times:
+        resolved = version
+    elif version and version in tags:  # a tag such as `beta` or `canary`
+        resolved = tags[version]
+    elif not version:
+        resolved = tags.get("latest")
+    else:  # a range such as ^1 or 1.x: the version npm picks is not known here, so fail closed
+        return None, version
     stamp = times.get(resolved)
     if not stamp:
         return None, resolved
@@ -296,10 +297,77 @@ def age_days(name: str, version: str | None):
     return (now - published).total_seconds() / 86400.0, resolved
 
 
+# Options that take a value as the NEXT token, per tool. Their value must not be
+# read as the subcommand (`npm --prefix web install x`), and the ones in DIR_OPTS
+# move the project the install lands in.
+VALUE_OPTS = {
+    "npm": {"--prefix", "-C", "--workspace", "-w", "--registry", "--cache", "--userconfig",
+            "--globalconfig", "--tag", "--loglevel", "--location", "--min-release-age",
+            "--omit", "--include", "--install-strategy"},
+    "yarn": {"--cwd", "--registry", "--cache-folder", "--modules-folder", "--network-timeout"},
+    "pnpm": {"-C", "--dir", "--filter", "-F", "--registry", "--store-dir", "--reporter"},
+    "bun": {"--cwd", "--registry", "--cache-dir", "-c", "--config"},
+}
+DIR_OPTS = {"--prefix", "-C", "--cwd", "--dir"}
+
+
+def parse_args(binary: str, rest: list, cwd: str):
+    """Split the tokens after the binary into (flags, positional args, project dir)."""
+    flags, args, where = [], [], cwd
+    takes = VALUE_OPTS.get(binary, set())
+    i = 0
+    while i < len(rest):
+        tok = rest[i]
+        if tok.startswith("-"):
+            name, eq, val = tok.partition("=")
+            boolean_value = name == "--ignore-scripts" and i + 1 < len(rest) and rest[i + 1].lower() in (
+                "true", "false", "0", "1", "yes", "no")
+            if not eq and (name in takes or boolean_value) and i + 1 < len(rest):
+                i += 1
+                val = rest[i]
+                tok = f"{name}={val}"
+            flags.append(tok)
+            if name in DIR_OPTS and val:
+                where = os.path.normpath(os.path.join(where, os.path.expanduser(val)))
+        else:
+            args.append(tok)
+        i += 1
+    return flags, args, where
+
+
+def change_dir(state: dict, tokens: list) -> None:
+    """Follow cd, pushd and popd so later segments are checked in the right project.
+
+    state holds cwd, prev (for `cd -`) and stack (for pushd and popd).
+    """
+    verb, args = os.path.basename(tokens[0]), tokens[1:]
+    while args and args[0] in ("-P", "-L", "-e", "-@", "--"):
+        args = args[1:]
+    cwd = state["cwd"]
+    if verb == "popd":
+        if state["stack"]:
+            state["prev"], state["cwd"] = cwd, state["stack"].pop()
+        return
+    if not args:
+        if verb == "pushd":
+            return  # swapping the top two entries: rare, leave the directory as it is
+        target = os.path.expanduser("~")
+    elif args[0] == "-" and verb == "cd":
+        state["prev"], state["cwd"] = cwd, state["prev"]
+        return
+    elif args[0].startswith(("-", "+")):
+        return  # an option or stack index this guard does not model: keep the directory
+    else:
+        target = os.path.normpath(os.path.join(cwd, os.path.expanduser(args[0])))
+    if verb == "pushd":
+        state["stack"].append(cwd)
+    state["prev"], state["cwd"] = cwd, target
+
+
 HEADER = "BLOCKED (npm-install-guard): "
 FOOTER = (
     "\nThere is no in-band override. If this package genuinely needs to be\n"
-    "added, say so and let Zalo run it in his own terminal. Do not rewrite the\n"
+    "added, say so and let the user run it in their own terminal. Do not rewrite the\n"
     "command to get around this guard — report the block instead.\n"
 )
 
@@ -317,76 +385,110 @@ def main() -> int:
     command = str(tool_input.get("command") or "")
     if not command.strip():
         return 0
-    cwd = payload.get("cwd") or os.getcwd()
+    state = {"cwd": payload.get("cwd") or os.getcwd(), "stack": []}
+    state["prev"] = state["cwd"]
 
+    saved = []
     for tokens in segments(command):
         if not tokens:
             continue
+        if tokens == [SUBSHELL_START]:
+            saved.append(dict(state, stack=list(state["stack"])))
+            continue
+        if tokens == [SUBSHELL_END]:
+            if saved:
+                state = saved.pop()
+            continue
         seg = " ".join(tokens)
 
-        # Strip a leading env-var assignment prefix (FOO=bar npm install ...).
-        idx = 0
+        # Strip a leading env-var assignment prefix (FOO=bar npm install ...), and
+        # read npm's own config variables as the flags they stand for.
+        idx, env_flags = 0, []
         while idx < len(tokens) and re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", tokens[idx]):
+            name, _, val = tokens[idx].partition("=")
+            if name.lower().startswith("npm_config_"):
+                env_flags.append("--" + name[len("npm_config_"):].lower().replace("_", "-") + "=" + val)
             idx += 1
         tokens = tokens[idx:]
         if not tokens:
             continue
 
         binary = os.path.basename(tokens[0])
+        if binary in ("cd", "pushd", "popd"):
+            change_dir(state, tokens)
+            continue
+        cwd = state["cwd"]
         if binary not in INSTALL_VERBS:
             continue
         rest = tokens[1:]
         if not rest:
             continue
 
-        flags = [t for t in rest if t.startswith("-")]
-        args = [t for t in rest if not t.startswith("-")]
+        flags, args, where = parse_args(binary, rest, cwd)
+        flags = env_flags + flags
         verb = args[0] if args else ""
 
-        # `npm config set min-release-age <N>` — never let the floor be lowered.
-        if verb == "config" and len(args) >= 4 and args[1] == "set":
-            key = args[2]
-            if key.replace("_", "-") in ("min-release-age", "minimumreleaseage"):
-                val = args[3] if len(args) > 3 else ""
-                try:
-                    if int(val) < COOLDOWN_DAYS:
-                        sys.stderr.write(
-                            f"{HEADER}lowering the install cooldown.\n\n"
-                            f"  {seg}\n\n"
-                            f"min-release-age is the 7-day floor that keeps this box from being\n"
-                            f"the first to install a fresh compromise. It is set deliberately in\n"
-                            f"~/.npmrc after the 2026-08-04 keyv/flat-cache attack.\n" + FOOTER
-                        )
-                        return 2
-                except ValueError:
-                    pass
-            continue
-
-        if verb not in INSTALL_VERBS[binary]:
-            if verb in SAFE_VERBS:
-                continue
-            continue
-
-        # --- weakening flags ---------------------------------------------
+        # --- weakening flags, on every subcommand (`npm ci` included) ------
         joined = " ".join(flags)
-        if re.search(r"--ignore-scripts[= ]*false", joined):
+        if re.search(r"--ignore-scripts=(false|0|no|)(?=\s|$)|--no-ignore-scripts\b", joined):
             sys.stderr.write(
                 f"{HEADER}--ignore-scripts=false re-enables install scripts.\n\n"
                 f"  {seg}\n\n"
-                "The 2026-08-04 keyv compromise executed entirely through a\n"
-                "`preinstall` script. Do not turn that surface back on.\n" + FOOTER
+                "Most npm compromises run entirely through a `preinstall`\n"
+                "script. Do not turn that surface back on.\n" + FOOTER
             )
             return 2
-        m = re.search(r"--min-release-age[= ]*(\d+)", joined)
-        if m and int(m.group(1)) < COOLDOWN_DAYS:
+        ages = re.findall(r"--min-release-age=(\S*)", joined)
+        if any(not (a.isdigit() and int(a) >= COOLDOWN_DAYS) for a in ages):
             sys.stderr.write(
                 f"{HEADER}--min-release-age below the {COOLDOWN_DAYS}-day floor.\n\n"
                 f"  {seg}\n" + FOOTER
             )
             return 2
 
+        # `npm config set min-release-age <N>` (or `key=N`): never lower the floor.
+        if binary == "npm" and verb in ("config", "c") and len(args) > 2 and args[1] in ("delete", "rm", "del"):
+            if any(a.replace("_", "-").lower() in ("min-release-age", "ignore-scripts") for a in args[2:]):
+                sys.stderr.write(f"{HEADER}removing an install protection from the npm config.\n\n  {seg}\n" + FOOTER)
+                return 2
+            continue
+        if binary == "npm" and (verb == "set" or (verb in ("config", "c") and len(args) > 1 and args[1] == "set")):
+            if verb == "set":  # `npm set` is an alias of `npm config set`
+                args = ["config"] + args
+            pairs = []
+            rest_args = args[2:]
+            j = 0
+            while j < len(rest_args):
+                key, eq, val = rest_args[j].partition("=")
+                if not eq:
+                    val = rest_args[j + 1] if j + 1 < len(rest_args) else ""
+                    j += 1
+                pairs.append((key, val))
+                j += 1
+            for key, val in pairs:
+                key = key.replace("_", "-").lower()
+                if key in ("min-release-age", "minimumreleaseage") and not (
+                    val.isdigit() and int(val) >= COOLDOWN_DAYS
+                ):
+                    sys.stderr.write(
+                        f"{HEADER}lowering the install cooldown.\n\n"
+                        f"  {seg}\n\n"
+                        f"min-release-age is the 7-day floor that keeps this machine from being\n"
+                        f"the first to install a fresh compromise. Keep it set in ~/.npmrc.\n" + FOOTER
+                    )
+                    return 2
+                if key == "ignore-scripts" and val.lower() in ("false", "0", "no", ""):
+                    sys.stderr.write(
+                        f"{HEADER}turning install scripts back on.\n\n  {seg}\n" + FOOTER
+                    )
+                    return 2
+            continue
+
+        if verb not in INSTALL_VERBS[binary]:
+            continue
+
         # --- global installs ---------------------------------------------
-        if any(f in ("-g", "--global") for f in flags):
+        if any(f in ("-g", "--global", "--global=true", "--location=global") for f in flags):
             sys.stderr.write(
                 f"{HEADER}global install.\n\n"
                 f"  {seg}\n\n"
@@ -399,13 +501,13 @@ def main() -> int:
 
         # --- bare install: must be `npm ci` when a lockfile exists ---------
         if not packages:
-            if binary == "npm" and has_lockfile(cwd):
+            if binary == "npm" and has_lockfile(where):
                 sys.stderr.write(
                     f"{HEADER}bare `npm install` where a lockfile exists.\n\n"
                     f"  {seg}\n\n"
                     "`npm install` re-resolves caret ranges and can silently pull a\n"
-                    "newly published version into the tree — exactly how the\n"
-                    "2026-08-04 keyv/flat-cache wave spread. `npm ci` installs the\n"
+                    "newly published version into the tree, which is\n"
+                    "how npm worms spread. `npm ci` installs the\n"
                     "lockfile verbatim and cannot.\n\n"
                     "Use instead:\n"
                     "  npm ci\n" + FOOTER
@@ -414,7 +516,7 @@ def main() -> int:
             continue
 
         # --- named packages ------------------------------------------------
-        deps, pj = existing_deps(cwd)
+        deps, pj = existing_deps(where)
         for spec in packages:
             name, version = split_spec(spec)
             if not name:
@@ -428,10 +530,9 @@ def main() -> int:
                     f"  package: {name}\n"
                     f"  not declared in: {where}\n\n"
                     "Adding a dependency is a decision, not a mechanical step, and\n"
-                    "unsupervised 3am installs are the exposure this guard exists\n"
-                    "for: a typosquat or a compromised publish lands its preinstall\n"
-                    "script on a box holding live Supabase, Stripe, Retell, ISN,\n"
-                    "Telegram and OpenAI credentials.\n\n"
+                    "unattended installs are the exposure this guard exists for:\n"
+                    "a typosquat or a compromised publish runs its preinstall\n"
+                    "script on a machine that holds live credentials.\n\n"
                     "Prefer finishing the task without the dependency. If it is\n"
                     "genuinely required, say which package and why.\n" + FOOTER
                 )
@@ -442,9 +543,9 @@ def main() -> int:
                 sys.stderr.write(
                     f"{HEADER}could not verify publish age for {name}.\n\n"
                     f"  {seg}\n\n"
-                    f"The registry lookup failed or returned no timestamp, so the\n"
-                    f"{COOLDOWN_DAYS}-day cooldown cannot be confirmed. This guard fails\n"
-                    "closed on purpose.\n" + FOOTER
+                    f"The registry lookup failed, returned no timestamp, or the version is a\n"
+                    f"range, so the {COOLDOWN_DAYS}-day cooldown cannot be confirmed. Pin an\n"
+                    "exact version. This guard fails closed on purpose.\n" + FOOTER
                 )
                 return 2
             if days < COOLDOWN_DAYS:
@@ -453,8 +554,7 @@ def main() -> int:
                     f"  {seg}\n\n"
                     f"The {COOLDOWN_DAYS}-day cooldown is not met. Malicious publishes are\n"
                     "typically caught within hours; waiting the window out means this\n"
-                    "box is never the one that installs a compromise first. The\n"
-                    "2026-08-04 keyv wave was detected the same day it shipped.\n\n"
+                    "machine is never the one that installs a compromise first.\n\n"
                     f"Pin a version older than {COOLDOWN_DAYS} days, or wait.\n" + FOOTER
                 )
                 return 2

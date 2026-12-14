@@ -127,7 +127,7 @@
   },
   "command.qa-loop": {
     "label": "/qa-loop — Iterative Audit-and-Fix",
-    "description": "Revision gate: audit → fix → re-audit until clean (max 3 iterations)",
+    "description": "Revision gate: audit → fix → re-audit until clean",
     "steps": [
       {
         "node": "command.qa-loop",
@@ -252,6 +252,21 @@
         "node": "rule.problem-solving",
         "via": "include",
         "caption": "@-includes problem-solving"
+      }
+    ],
+    "canonical": false
+  },
+  "command.deepen": {
+    "label": "/deepen — Deepen a brief before work starts (\"deeper, not bigger\"): name the goal beyond t",
+    "description": "Deepen a brief before work starts (\"deeper, not bigger\"): name the goal beyond the goal, what a top expert would do that the brief does not ask for, the rawest data, the expert''s methods and tools, and the outside check that proves the result, then rewrite the brief with Goal beyond, Method and Outside judge lines. Use before dispatching an analysis, strategy or research brief, or when the user says \"deepen\". Not for bug fixes, narrow edits or creative spec work unless they ask.",
+    "steps": [
+      {
+        "node": "command.deepen",
+        "caption": "User invokes /deepen"
+      },
+      {
+        "node": "command.deepen",
+        "caption": "Standalone skill/utility — no subagent dispatch in the core path"
       }
     ],
     "canonical": false
@@ -390,15 +405,17 @@
   },
   "command.nano-banana": {
     "label": "/nano-banana — Generates AI images with the nano-banana CLI (Gemini 3.1 Flash default, Pro avai",
-    "description": "Generates AI images with the nano-banana CLI (Gemini 3.1 Flash default, Pro available). Use only when the user explicitly asks for nano-banana or Gemini. Every other image request goes to gpt-image-2 (image-craft-expert, infographics, yt-thumbnail).",
+    "description": "Generates AI images with the nano-banana CLI (Gemini 3.1 Flash default, Pro available). Use only when the user explicitly asks for nano-banana or Gemini. Every other image request goes to gpt-image-2 (image-craft-expert, infographics).",
     "steps": [
       {
         "node": "command.nano-banana",
         "caption": "User invokes /nano-banana"
       },
       {
-        "node": "command.nano-banana",
-        "caption": "Standalone skill/utility — no subagent dispatch in the core path"
+        "node": "agent.image-craft-expert",
+        "via": "dispatch",
+        "caption": "Dispatch image-craft-expert",
+        "marker": "## IMAGE GENERATED"
       }
     ],
     "canonical": false
@@ -443,6 +460,12 @@
         "via": "dispatch",
         "caption": "Dispatch frontend-specialist",
         "marker": "## IMPLEMENTATION COMPLETE"
+      },
+      {
+        "node": "agent.image-craft-expert",
+        "via": "dispatch",
+        "caption": "Dispatch image-craft-expert",
+        "marker": "## IMAGE GENERATED"
       }
     ],
     "canonical": false

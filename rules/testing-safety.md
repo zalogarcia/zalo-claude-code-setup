@@ -33,3 +33,4 @@ When `/autopilot` needs to test in a live app:
 2. If found → use it for all test interactions
 3. If not found → log "No admin email configured" to decisions.log and SKIP live-user testing (run build/typecheck/unit tests only)
 4. Never generate fake user data against a live database in autonomous mode
+

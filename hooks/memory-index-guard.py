@@ -1,26 +1,14 @@
 #!/usr/bin/env python3
-"""PreToolUse guard for the memory INDEX file (MEMORY.md).
+"""
+PreToolUse guard for the memory INDEX file (MEMORY.md).
 
 Why this exists
 ---------------
 `~/.claude/projects/<slug>/memory/MEMORY.md` is the memory INDEX. It is loaded
 into every session in that project, and the loader has a read ceiling of
-roughly 24.4 KB. Past that, every future session silently loses the TAIL of the
-index and never knows it happened: no error, no warning, just memories that
-stop being recalled.
-
-`-Users-zalo-dev/memory/MEMORY.md` crossed that ceiling on 2026-09-21 at 24,790
-bytes, and a worker spent a run compacting it back down to 17,140. It did not
-get there in one bad commit. It got there one line at a time, each session
-saving a memory at the end of a long run and dumping shas, dates, criterion
-numbers and multi clause findings into what is supposed to be a one line
-POINTER.
-
-The prose rule already existed in ~/.claude/CLAUDE.md ("one line per memory, no
-frontmatter, never put memory content there") and it did not hold, because
-prose compliance decays under momentum. That is the whole case for a mechanism:
-per the Self-Learning Protocol, a class of mistake a hook can catch
-deterministically gets a hook, not another sentence.
+roughly 24.4 KB. Past that, every session silently loses the TAIL of the index:
+no error, no warning, just memories that stop being recalled. It gets there one
+long line at a time, so a prose rule alone does not hold.
 
 What it BLOCKS
 --------------
@@ -28,32 +16,22 @@ What it BLOCKS
 2. A write whose RESULTING file would contain an index line (one starting
    "- [") longer than 140 CHARACTERS.
 
-Note which unit is which: the file budget is measured in bytes because the read
-ceiling is a byte ceiling, and the line budget is measured in characters
-because it is a readability budget. Mixing the two is the easy bug here.
+The file budget is in bytes because the read ceiling is a byte ceiling; the
+line budget is in characters because it is a readability budget.
 
-The check is always on the RESULT, never on the current state on disk. That is
-deliberate and load bearing: when the file is already 24 KB and a session
-writes a compacted 17 KB version, that write is exactly the fix we want and
-must be allowed. A naive "is MEMORY.md over budget" check would block the fix
-and trap the file over the ceiling permanently.
+The check is always on the RESULT, never on the current state on disk: when the
+file is already 24 KB and a session writes a compacted 17 KB version, that write
+is exactly the fix we want and must be allowed.
 
 What it ALLOWS
 --------------
 Every file that is not a memory index (the glob is
-`*/.claude/projects/*/memory/MEMORY.md`, so a MEMORY.md anywhere else and any
-other file inside a memory directory both pass straight through), every write
-whose result is within both budgets, and anything at all whose result this hook
-cannot compute with certainty.
-
-That last one matters. This is a hygiene guard, not a security guard. The cost
-of a false block is a session losing the memory it was trying to save; the cost
-of a missed oversized line is one long line in an index. So it fails OPEN on
-every internal error: a malformed payload, a file it cannot read, an
-`old_string` it cannot locate, an ambiguous match, a unicode surprise. It
-allows and says nothing.
+`*/.claude/projects/*/memory/MEMORY.md`), every write whose result is within
+both budgets, and anything whose result this hook cannot compute with certainty.
+This is a hygiene guard, not a security guard, so it fails OPEN on every error.
 
 Exit 0 = allow. Exit 2 = block (stderr is shown to Claude).
+Tests: python3 ~/.claude/hooks/memory-index-guard.test.py
 """
 
 import fnmatch
@@ -68,12 +46,12 @@ import time
 MAX_INDEX_BYTES = 20000
 
 # The per line budget, in CHARACTERS, because this one is about readability of
-# a pointer. Deliberately generous: after the 2026-09-21 compaction the longest
-# real hook line in the index was 55 characters.
+# a pointer. Deliberately generous: a good
+# pointer line is about 55 characters.
 MAX_INDEX_LINE_CHARS = 140
 
-# Memory index files, wherever they live. There is more than one project memory
-# directory on this Mac, so this globs rather than naming one.
+# Memory index files, wherever they live. There is usually more than one project
+# memory directory, so this globs rather than naming one.
 GUARDED_GLOB = "*/.claude/projects/*/memory/MEMORY.md"
 
 # An index entry is a markdown bullet with a link: "- [Title](file.md) - hook".
@@ -265,14 +243,8 @@ TOUCHED_WINDOW_SEC = 90
 def audit_indexes_on_disk(now=None):
     """Every memory index on disk that is over budget AND was just written.
 
-    The PreToolUse half of this guard only sees Write/Edit/MultiEdit. Every
-    session here runs in bypass-permissions mode, where the harness tells the
-    model to prefer Bash for file changes (cat, sed, heredocs), so the tool
-    that actually causes index bloat is the one tool the guard could not see.
-    Measured 2026-09-22: `-Users-zalo/memory/MEMORY.md` reached 41,550 bytes
-    with all 79 pointer lines over the limit, roughly the bottom 40% of the
-    index silently unread in every home-rooted session, while the guard sat
-    registered and blind.
+    The PreToolUse half of this guard only sees Write/Edit/MultiEdit, and an
+    agent can also grow the index through Bash (cat, sed, heredocs).
 
     The mtime window is what keeps this from nagging. A file that is over
     budget but was not touched by the command that just ran is somebody else's

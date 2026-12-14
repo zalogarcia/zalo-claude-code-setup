@@ -68,7 +68,7 @@ Launch the `frontend-specialist` subagent for implementation:
 - Provide the mockup image from Step 3 as visual reference
 - Include paths to all existing files that need modification
 - Instruct the agent to match the mockup as closely as possible
-- The agent must read `~/.claude/projects/-Users-zalo/memory/apple_hig_design_principles.md` before writing code
+- The agent must read `~/.claude/memory/apple_hig_design_principles.md` before writing code
 - Apply `/frontend-design` skill principles (anti-slop, bold direction)
 
 The agent implements the code changes. Proceed directly to Step 5.

@@ -24,8 +24,8 @@ fmt_long() {
 }
 
 # Cache the real rate-limit block for consumers that get no statusline stdin of
-# their own — the Telegram bridge's /context runs headless, so this file is its
-# only source for the same 5h/weekly numbers this footer shows. resets_at is an
+# their own (a headless script, for example): this file holds the same
+# 5h and weekly numbers this footer shows. resets_at is an
 # absolute epoch, so "time left" stays exact even when the % reading is stale.
 if [ -n "$five_h" ] || [ -n "$seven_d" ]; then
   cache="$HOME/.claude/cache/rate-limits.json"

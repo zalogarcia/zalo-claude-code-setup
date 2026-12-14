@@ -173,8 +173,8 @@ Get a key: https://www.segmind.com/
 ## Constraints (Segmind-enforced)
 
 - `first_frame_url` and `reference_images` are mutually exclusive
-- Real human faces blocked in `first_frame_url` (ByteDance policy) — but real faces in `reference_images` ARE accepted (verified 2026-07-27 with a real photo)
-- **Reference assets (`--ref-image/video/audio`) must be public HTTP(S) URLs** — the ByteDance upstream rejects base64 data URIs with `InvalidParameter.URL` (verified 2026-07-27). Local files must be hosted first; the HeyGen MCP asset-upload rail works: `create_asset_upload` → PUT to presigned URL → `complete_asset_upload` → public `resource2.heygen.ai` URL. (`--first-frame` still accepts local files via base64.)
+- Real human faces blocked in `first_frame_url` (ByteDance policy) — but real faces in `reference_images` ARE accepted
+- **Reference assets (`--ref-image/video/audio`) must be public HTTP(S) URLs** — the ByteDance upstream rejects base64 data URIs with `InvalidParameter.URL`. Local files must be hosted first, at any public URL. (`--first-frame` still accepts local files via base64.)
 - Up to 9 reference images, 3 reference videos (2-15s each), 3 reference audios (MP3) per generation
 - Reference audio cannot be combined with text-only input — an image or video input (`--first-frame`, `--ref-image`, or `--ref-video`) must accompany it
 - Max duration: 15 seconds per clip

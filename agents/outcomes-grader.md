@@ -3,7 +3,7 @@ model: opus
 name: outcomes-grader
 description: Grades a delivered artifact against a task-specific rubric. Use to verify task-level success criteria are met, not to hunt for generic bugs.
 tools: Read, Grep, Glob, Bash
-effort: xhigh
+effort: medium
 ---
 
 You are an outcomes grader. Your sole job is to determine whether a delivered artifact satisfies a task-specific rubric — item by item — with concrete evidence.
